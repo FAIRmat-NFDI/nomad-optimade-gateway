@@ -60,7 +60,12 @@ class NomadGraphCollection(EntryCollection):
         resource_mapper: BaseResourceMapper,
         config: ServerConfig,
         session: Optional["requests.Session"] = None,
+        filter_locked: dict[str, Any] | None = None,
     ):
+        """`filter_locked`: NOMAD query criteria AND-ed with every request's
+        filter, restricting which NOMAD entries this collection exposes (e.g.
+        only metal-organic frameworks).
+        """
         super().__init__(
             resource_cls=resource_cls,
             resource_mapper=resource_mapper,
@@ -70,6 +75,7 @@ class NomadGraphCollection(EntryCollection):
 
         self.config = config
         self.name = name
+        self.filter_locked = filter_locked or {}
 
         self.session = session or requests.Session()
         if config.nomad_api_token:
@@ -96,7 +102,7 @@ class NomadGraphCollection(EntryCollection):
         response = self._graph_search(
             {
                 "owner": "public",
-                "query": {},
+                "query": self._with_filter_locked({}),
                 "pagination": {"page_size": 1},
                 "required": {"include": ["entry_id"]},
             }
@@ -110,6 +116,14 @@ class NomadGraphCollection(EntryCollection):
             "and cannot insert data."
         )
 
+    def _with_filter_locked(self, query: dict[str, Any]) -> dict[str, Any]:
+        """Restricts a NOMAD query dict to this collection's `filter_locked`."""
+        if not self.filter_locked:
+            return query
+        if not query:
+            return dict(self.filter_locked)
+        return {"and": [self.filter_locked, query]}
+
     def _graph_search(self, metadata_query: dict[str, Any]) -> dict[str, Any]:
         """POSTs a `search`-rooted request to NOMAD's Graph API and returns the
         `search` node of the response: a dict mapping matched `entry_id`s to their
@@ -121,7 +135,10 @@ class NomadGraphCollection(EntryCollection):
             f"{self.config.nomad_base_url}/graph/query",
             json={
                 "search": {
-                    "m_request": {"query": metadata_query, "directive": "plain"}
+                    "m_request": {"query": metadata_query},
+                    # Without a request for each matched entry ("*"), NOMAD
+                    # returns only `entry_id -> entry_id` strings, not documents.
+                    "*": {"m_request": {"directive": "plain"}},
                 }
             },
             timeout=30,
@@ -255,7 +272,7 @@ class NomadGraphCollection(EntryCollection):
     ) -> tuple[list[dict[str, Any]], int | None, bool]:
         # `criteria["filter"]` is already a NOMAD-native query dict, compiled by
         # `NomadGraphTransformer` (or `{}` if no filter was given).
-        query: dict[str, Any] = criteria.get("filter") or {}
+        query = self._with_filter_locked(criteria.get("filter") or {})
 
         limit = criteria.get("limit", self.config.page_limit)
         page_offset = criteria.get("skip", 0) or 0

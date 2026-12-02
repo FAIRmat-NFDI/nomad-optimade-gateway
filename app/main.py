@@ -3,100 +3,32 @@
 Run with e.g. ``fastapi run`` (uses ``[tool.fastapi] entrypoint``) or
 ``uvicorn app.main:app``. Configuration is read from ``OPTIMADE_*`` environment
 variables and the JSON/YAML file named by ``OPTIMADE_CONFIG_FILE``.
+
+The gateway is a thin FastAPI app that mounts separate, self-contained FastAPI
+apps, each defined in its own package under ``app/apps/``::
+
+    /structures/...   all NOMAD structures       (docs: /structures/v1/extensions/docs)
+    /mofs/...         metal-organic frameworks   (docs: /mofs/v1/extensions/docs)
+    /...              index meta-database: info, links, versions (docs: /v1/extensions/docs)
+
+To add a database: create ``app/apps/<name>/`` with a ``SPEC`` and an ``app``,
+mount it below, and add its spec to ``DATABASES`` in ``app/apps/index``.
 """
 
-import optimade
 from fastapi import FastAPI
-from optimade.models import (
-    FileResource,
-    LinksResource,
-    ReferenceResource,
-    StructureResource,
-)
-from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
-from optimade.server.mappers import (
-    FileMapper,
-    LinksMapper,
-    ReferenceMapper,
-    StructureMapper,
-)
-from optimade.server.mappers.entries import BaseResourceMapper
-from optimade.server.routers import (
-    info,
-    landing,
-    structures,
-    versions,
-)
-from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
+from app.apps import index, mofs, structures
 from app.config import CONFIG
-from app.routers import references, links
-from app.server.entry_collections.nomad_graph import NomadGraphCollection
 
+# The container app has no routes or docs of its own: every request is served
+# by one of the mounted apps.
 app = FastAPI(
-    root_path=CONFIG.root_path,
-    title="OPTIMADE API",
-    description="""The [Open Databases Integration for Materials Design (OPTIMADE) consortium](https://www.optimade.org/) aims to make materials databases interoperational by developing a common REST API.
-    This specification is generated using [`optimade-python-tools`](https://github.com/Materials-Consortia/optimade-python-tools/tree/v{optimade.__version__}) v{optimade.__version__}.""",
-    version=optimade.__api_version__,
-    docs_url=f"{BASE_URL_PREFIXES['major']}/extensions/docs",
-    openapi_url=f"{BASE_URL_PREFIXES['major']}/extensions/openapi.json",
-    default_response_class=JSONAPIResponse,
-    separate_input_output_schemas=False,
+    root_path=CONFIG.root_path or "",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
-
-
-# Save the config in the app state for access in endpoints
-app.state.config = CONFIG
-
-# Back every OPTIMADE entry endpoint with the NOMAD Graph API.
-# create entry collections and save in app state for access in endpoints
-app.state.entry_collections = {
-    "links": NomadGraphCollection(
-        name=CONFIG.links_collection,
-        resource_cls=LinksResource,
-        resource_mapper=LinksMapper(CONFIG),
-        config=CONFIG,
-    ),
-    "references": None,
-    "structures": NomadGraphCollection(
-        name=CONFIG.structures_collection,
-        resource_cls=StructureResource,
-        resource_mapper=StructureMapper(CONFIG),
-        config=CONFIG,
-    ),
-}
-
-# store also the BaseResourceMapper
-app.state.base_resource_mapper = BaseResourceMapper()
-
-# Landing page at base URL, with links to all endpoints
-# @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-# async def root(request: Request):
-#     return await landing(request)
-app.include_router(landing.router)
-
-# Add exception handlers
-for exception, handler in OPTIMADE_EXCEPTIONS:
-    app.add_exception_handler(exception, handler)
-
-# Add various endpoints to unversioned URL
-app.include_router(info.router)
-app.include_router(versions.router)
-app.include_router(links.router)
-app.include_router(references.router)
-app.include_router(structures.router)
-
-# Mandatory /vMajor base URL (all endpoints except /versions)
-app.include_router(
-    info.router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
-)
-app.include_router(
-    links.router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
-)
-app.include_router(
-    references.router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
-)
-app.include_router(
-    structures.router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
-)
+app.mount("/structures", structures.app)
+app.mount("/mofs", mofs.app)
+# Mounted last: "/" matches every path, so it must come after the databases.
+app.mount("/index", index.app)
