@@ -12,10 +12,12 @@ declaratively in an `OptimadeAppSpec`:
   `NomadGraphTransformer` uses to resolve field names), and
 * a ``filter_locked`` restricting which NOMAD entries the database exposes.
 
-The OPTIMADE routers read everything they need from ``request.app.state``, so
-each separate FastAPI app built here carries its own ``state.config`` /
-``state.entry_collections`` / ``state.links``; ``app/main.py`` mounts them
-together.
+All endpoints use optimade's own routers, which read everything they need
+from ``request.app.state``, so each separate FastAPI app built here carries its
+own ``state.config`` and ``state.entry_collections``; ``app/main.py`` mounts
+them together. ``structures`` is backed by NOMAD; ``links`` and ``references``
+are small in-memory collections filled at start-up (`InMemoryCollection`),
+with optimade's full filter support.
 """
 
 from dataclasses import dataclass, field
@@ -23,15 +25,27 @@ from typing import Any
 
 import optimade
 from fastapi import FastAPI
-from optimade.models import LinksResource, StructureResource
+from optimade.models import (
+    LinksResource,
+    ReferenceResource,
+    StructureResource,
+)
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
-from optimade.server.mappers import StructureMapper
+from optimade.server.mappers import LinksMapper, ReferenceMapper, StructureMapper
 from optimade.server.mappers.entries import BaseResourceMapper
-from optimade.server.routers import index_info, info, landing, structures, versions
+from optimade.server.routers import (
+    index_info,
+    info,
+    landing,
+    links,
+    references,
+    structures,
+    versions,
+)
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
 from app.config import ServerConfig
-from app.routers import links, references
+from app.server.entry_collections.in_memory import InMemoryCollection
 from app.server.entry_collections.nomad_graph import NomadGraphCollection
 
 __all__ = ("OptimadeAppSpec", "create_database_app", "create_index_app")
@@ -112,17 +126,29 @@ def _include_versioned(app: FastAPI, *routers) -> None:
         )
 
 
-def _root_link(config: ServerConfig) -> LinksResource:
-    return LinksResource(
+def _link(
+    id: str, name: str, description: str, base_url: str | None, homepage, link_type: str
+) -> dict[str, Any]:
+    """A links entry in the flat form optimade's `LinksMapper` reads back."""
+    return {
+        "id": id,
+        "type": "links",
+        "name": name,
+        "description": description,
+        "base_url": base_url,
+        "homepage": str(homepage) if homepage else None,
+        "link_type": link_type,
+    }
+
+
+def _root_link(config: ServerConfig) -> dict[str, Any]:
+    return _link(
         id="index",
-        type="links",
-        attributes={
-            "name": config.provider.name,
-            "description": "Index meta-database of the NOMAD OPTIMADE gateway",
-            "base_url": config.index_base_url,
-            "homepage": config.provider.homepage,
-            "link_type": "root",
-        },
+        name=config.provider.name,
+        description="Index meta-database of the NOMAD OPTIMADE gateway",
+        base_url=config.index_base_url,
+        homepage=config.provider.homepage,
+        link_type="root",
     )
 
 
@@ -139,8 +165,16 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
     )
 
     app.state.entry_collections = {
-        "links": None,  # served from `app.state.links`, see app/routers/links.py
-        "references": None,
+        "links": InMemoryCollection(
+            LinksResource,
+            LinksMapper(config),
+            config,
+            [_root_link(config)] if config.index_base_url else [],
+        ),
+        # NOMAD offers no OPTIMADE references: served empty.
+        "references": InMemoryCollection(
+            ReferenceResource, ReferenceMapper(config), config
+        ),
         "structures": NomadGraphCollection(
             name=spec.name,
             resource_cls=StructureResource,
@@ -150,7 +184,6 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
         ),
     }
     app.state.base_resource_mapper = BaseResourceMapper(config)
-    app.state.links = [_root_link(config)] if config.index_base_url else []
 
     app.include_router(landing.router)
     app.include_router(versions.router)
@@ -187,21 +220,28 @@ def create_index_app(
         + ", ".join(f"`{spec.name}`" for spec in specs)
         + ".",
     )
-    app.state.entry_collections = {"links": None}
-    app.state.links = [_root_link(config)] + [
-        LinksResource(
+    index_links = [_root_link(config)] + [
+        _link(
             id=spec.name,
-            type="links",
-            attributes={
-                "name": spec.title,
-                "description": spec.description,
-                "base_url": spec.base_url(base_config),
-                "homepage": config.provider.homepage,
-                "link_type": "child",
-            },
+            name=spec.title,
+            description=spec.description,
+            base_url=spec.base_url(base_config),
+            homepage=config.provider.homepage,
+            link_type="child",
         )
         for spec in specs
     ]
+    app.state.entry_collections = {
+        "links": InMemoryCollection(
+            LinksResource, LinksMapper(config), config, index_links
+        ),
+        # Never served by the index, but optimade's `get_entries` resolves the
+        # default `include=references` against the app's collections.
+        "references": InMemoryCollection(
+            ReferenceResource, ReferenceMapper(config), config
+        ),
+    }
+    app.state.base_resource_mapper = BaseResourceMapper(config)
 
     app.include_router(landing.router)
     app.include_router(versions.router)

@@ -38,14 +38,17 @@ app/
     base.py             OptimadeAppSpec and the app factories
     structures/, mofs/  one OptimadeAppSpec and app per database
     index/              the index meta-database
-  routers/              links and references endpoints
   filtertransformer.py  OPTIMADE filter -> NOMAD query
   server/entry_collections/nomad_graph.py
                         runs queries against NOMAD's Graph API
 ```
 
-All databases share the filter parser, the transformer and the NOMAD
-collection. Each `OptimadeAppSpec` sets what differs between them: the
+All endpoints use optimade's own routers, and all databases share the filter
+parser, the transformer and the NOMAD collection. `links` and `references` are
+small in-memory collections filled at start-up
+(`app/server/entry_collections/in_memory.py`).
+
+Each database's `OptimadeAppSpec` sets what differs between databases: the
 OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is
 AND-ed with every request (for example, only entries with a topology labelled
 `MOF`).
