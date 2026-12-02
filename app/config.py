@@ -5,7 +5,6 @@ from pydantic import Field
 
 
 class ServerConfig(OptimadeConfig):
-
     nomad_base_url: Annotated[
         str,
         Field(
@@ -31,4 +30,3 @@ class ServerConfig(OptimadeConfig):
 
 
 CONFIG = ServerConfig()
-

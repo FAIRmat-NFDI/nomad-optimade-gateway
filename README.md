@@ -1,4 +1,59 @@
 # nomad-optimade-gateway
 
+An [OPTIMADE](https://www.optimade.org/) API in front of
+[NOMAD](https://nomad-lab.eu). It translates OPTIMADE requests into queries
+against NOMAD's own API, so NOMAD needs no OPTIMADE index of its own.
 
+## Running
+
+```sh
 OPTIMADE_CONFIG_FILE=optimade_config.json uv run fastapi dev --port 5000
+```
+
+Settings come from `optimade_config.json` and `OPTIMADE_*` environment
+variables. `base_url` must be set: the URLs each database advertises are built
+from it.
+
+## Endpoints
+
+The gateway serves several OPTIMADE databases, each a separate FastAPI app
+mounted in `app/main.py`:
+
+| Path            | Content                                  |
+| --------------- | ---------------------------------------- |
+| `/structures/`  | all public NOMAD entries                 |
+| `/mofs/`        | metal-organic frameworks                 |
+| `/index/`       | index meta-database linking to the above |
+
+Each app serves `/v1/info`, `/v1/links` and its entry endpoints, with API
+docs at `<path>/v1/extensions/docs`.
+
+## Layout
+
+```
+app/
+  main.py               mounts the apps
+  config.py             ServerConfig, with the NOMAD settings added
+  apps/
+    base.py             OptimadeAppSpec and the app factories
+    structures/, mofs/  one OptimadeAppSpec and app per database
+    index/              the index meta-database
+  routers/              links and references endpoints
+  filtertransformer.py  OPTIMADE filter -> NOMAD query
+  server/entry_collections/nomad_graph.py
+                        runs queries against NOMAD's Graph API
+```
+
+All databases share the filter parser, the transformer and the NOMAD
+collection. Each `OptimadeAppSpec` sets what differs between them: the
+OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is
+AND-ed with every request (for example, only entries with a topology labelled
+`MOF`).
+
+### Adding a database
+
+1. Create `app/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`
+   and `app = create_database_app(SPEC, CONFIG)`.
+2. Mount it in `app/main.py`: `app.mount("/<name>", <name>.app)`.
+3. Add its spec to `DATABASES` in `app/apps/index/__init__.py` so the index
+   links to it.

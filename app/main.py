@@ -9,7 +9,7 @@ apps, each defined in its own package under ``app/apps/``::
 
     /structures/...   all NOMAD structures       (docs: /structures/v1/extensions/docs)
     /mofs/...         metal-organic frameworks   (docs: /mofs/v1/extensions/docs)
-    /...              index meta-database: info, links, versions (docs: /v1/extensions/docs)
+    /index/...        index meta-database        (docs: /index/v1/extensions/docs)
 
 To add a database: create ``app/apps/<name>/`` with a ``SPEC`` and an ``app``,
 mount it below, and add its spec to ``DATABASES`` in ``app/apps/index``.
@@ -30,5 +30,4 @@ app = FastAPI(
 )
 app.mount("/structures", structures.app)
 app.mount("/mofs", mofs.app)
-# Mounted last: "/" matches every path, so it must come after the databases.
 app.mount("/index", index.app)

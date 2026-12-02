@@ -3,14 +3,14 @@ from collections import Counter
 from typing import Any, Optional
 
 import requests
-
-from app.filtertransformer import NomadGraphTransformer
 from optimade.models import EntryResource
 from optimade.server.config import ServerConfig
 from optimade.server.entry_collections import EntryCollection, PaginationMechanism
 from optimade.server.logger import get_logger
 from optimade.server.mappers import BaseResourceMapper
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
+
+from app.filtertransformer import NomadGraphTransformer
 
 _METER_TO_ANGSTROM = 1e10
 
@@ -81,9 +81,7 @@ class NomadGraphCollection(EntryCollection):
         if config.nomad_api_token:
             self.session.headers["Authorization"] = f"Bearer {config.nomad_api_token}"
 
-        get_logger().info(
-            "Using: NOMAD Graph API backend at %s", config.nomad_base_url
-        )
+        get_logger().info("Using: NOMAD Graph API backend at %s", config.nomad_base_url)
 
     def handle_query_params(
         self, params: EntryListingQueryParams | SingleEntryQueryParams
@@ -154,9 +152,7 @@ class NomadGraphCollection(EntryCollection):
         (containing `pagination`) and the list of matched entry documents.
         """
         m_response = search_response.get("m_response", {})
-        entries = [
-            doc for key, doc in search_response.items() if key != "m_response"
-        ]
+        entries = [doc for key, doc in search_response.items() if key != "m_response"]
         return m_response, entries
 
     @classmethod
@@ -226,8 +222,7 @@ class NomadGraphCollection(EntryCollection):
                 value = structure.get(field)
                 if field in requested_fields and value is not None:
                     doc[field] = [
-                        [coord * _METER_TO_ANGSTROM for coord in row]
-                        for row in value
+                        [coord * _METER_TO_ANGSTROM for coord in row] for row in value
                     ]
 
             for field in ("species_at_sites", "dimension_types"):

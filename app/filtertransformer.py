@@ -1,7 +1,6 @@
 from typing import Any
 
 from lark import v_args
-
 from optimade.filtertransformers.base_transformer import BaseTransformer, Quantity
 
 __all__ = ("NomadGraphTransformer",)
@@ -189,9 +188,7 @@ class NomadGraphTransformer(BaseTransformer):
                     ">": 0 > value,
                     ">=": 0 >= value,
                 }
-                return dict(
-                    self._MATCH_ALL if predicates[op] else self._MATCH_NONE
-                )
+                return dict(self._MATCH_ALL if predicates[op] else self._MATCH_NONE)
 
             if isinstance(quantity, str):
                 return self._query_op(quantity, op, value)
