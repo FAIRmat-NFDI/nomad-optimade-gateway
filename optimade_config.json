@@ -20,7 +20,6 @@
     },
 
     "index_base_url": "http://localhost:5000",
-
     "aliases": {
         "structures": {
             "id": "entry_id",

@@ -22,17 +22,15 @@ from optimade.server.mappers import (
 )
 from optimade.server.mappers.entries import BaseResourceMapper
 from optimade.server.routers import (
-    files,
     info,
     landing,
-    links,
-    references,
     structures,
     versions,
 )
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
 from app.config import CONFIG
+from app.routers import references, links
 from app.server.entry_collections.nomad_graph import NomadGraphCollection
 
 app = FastAPI(
@@ -60,22 +58,11 @@ app.state.entry_collections = {
         resource_mapper=LinksMapper(CONFIG),
         config=CONFIG,
     ),
-    "references": NomadGraphCollection(
-        name=CONFIG.references_collection,
-        resource_cls=ReferenceResource,
-        resource_mapper=ReferenceMapper(CONFIG),
-        config=CONFIG,
-    ),
+    "references": None,
     "structures": NomadGraphCollection(
         name=CONFIG.structures_collection,
         resource_cls=StructureResource,
         resource_mapper=StructureMapper(CONFIG),
-        config=CONFIG,
-    ),
-    "files": NomadGraphCollection(
-        name="files",
-        resource_cls=FileResource,
-        resource_mapper=FileMapper(CONFIG),
         config=CONFIG,
     ),
 }
@@ -95,11 +82,10 @@ for exception, handler in OPTIMADE_EXCEPTIONS:
 
 # Add various endpoints to unversioned URL
 app.include_router(info.router)
+app.include_router(versions.router)
 app.include_router(links.router)
 app.include_router(references.router)
 app.include_router(structures.router)
-app.include_router(files.router)
-app.include_router(versions.router)
 
 # Mandatory /vMajor base URL (all endpoints except /versions)
 app.include_router(
@@ -113,7 +99,4 @@ app.include_router(
 )
 app.include_router(
     structures.router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
-)
-app.include_router(
-    files.router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
 )
