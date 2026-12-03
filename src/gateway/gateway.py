@@ -12,9 +12,9 @@ match what is mounted.
 
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
-from optimade.models import LinksResource, ReferenceResource
-from optimade.server.mappers import LinksMapper, ReferenceMapper
-from optimade.server.routers import index_info, links
+from optimade.models import LinksResource
+from optimade.server.mappers import LinksMapper
+from optimade.server.routers import index_info
 
 from gateway.apps import (
     INDEX_PATH,
@@ -26,7 +26,7 @@ from gateway.apps import (
     root_link,
 )
 from gateway.config import IndexConfig, ServerConfig
-from gateway.utils.in_memory import InMemoryCollection
+from gateway.routers import links
 
 __all__ = ("OptimadeGateway",)
 
@@ -83,7 +83,7 @@ class OptimadeGateway:
                 "default_db": self.specs[0].name,
             }
         )
-        index_links = [root_link(config.index_base_url, config.provider)] + [
+        flat_links = [root_link(config.index_base_url, config.provider)] + [
             link_entry(
                 id=spec.name,
                 name=spec.title,
@@ -94,24 +94,22 @@ class OptimadeGateway:
             )
             for spec in self.specs
         ]
-        return build_optimade_app(
+        mapper = LinksMapper(config)
+        index = build_optimade_app(
             config,
             title="OPTIMADE API - index meta-database",
             description="Index meta-database of the NOMAD OPTIMADE gateway, "
             "linking to the OPTIMADE databases it serves: "
             + ", ".join(f"`{spec.name}`" for spec in self.specs)
             + ".",
-            entry_collections={
-                "links": InMemoryCollection(
-                    LinksResource, LinksMapper(config), config, index_links
-                ),
-                # Never served by the index, but optimade's `get_entries`
-                # resolves the default `include=references` against the app's
-                # collections.
-                "references": InMemoryCollection(
-                    ReferenceResource, ReferenceMapper(config), config
-                ),
-            },
+            # The links are fixed by the registered databases: served as a list
+            # (`app.state.links`) by the gateway's links router, not from a
+            # collection.
+            entry_collections={},
             routers=[index_info.router, links.router],
-            landing_collections=["links"],
+            landing_endpoints=["links"],
         )
+        index.state.links = [
+            LinksResource(**mapper.map_back(link)) for link in flat_links
+        ]
+        return index

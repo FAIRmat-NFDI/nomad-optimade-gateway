@@ -1,8 +1,8 @@
 """`/links` served from a fixed list of `LinksResource`s in `app.state.links`.
 
-The gateway's links are known at start-up (the index's `child` databases and
-each database's `root` link back to the index), so they are not fetched from
-NOMAD.
+Used by the index meta-database, whose links (`root` and one `child` per
+registered database) are known at start-up, so it needs no entry collection.
+Filtering is not supported: clients get the whole (short) list.
 """
 
 from typing import Annotated, Any

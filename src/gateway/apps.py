@@ -158,14 +158,14 @@ def build_optimade_app(
     description: str,
     entry_collections: dict[str, EntryCollection],
     routers: list[APIRouter],
-    landing_collections: list[str] | None = None,
+    landing_endpoints: list[str] | None = None,
 ) -> FastAPI:
     """An OPTIMADE app with the gateway's shared settings, ``state`` and
     exception handlers, serving `routers` at the unversioned and the mandatory
     ``/vMAJOR`` base URL.
 
-    The landing page lists the endpoints of `landing_collections` (default:
-    every entry collection), plus ``info``.
+    The landing page lists `landing_endpoints` (default: one per entry
+    collection), plus ``info``.
     """
     app = FastAPI(
         title=title,
@@ -182,14 +182,12 @@ def build_optimade_app(
     for exception, handler in OPTIMADE_EXCEPTIONS:
         app.add_exception_handler(exception, handler)
 
-    landing_page_collections = {
-        name: entry_collections[name]
-        for name in (landing_collections or entry_collections)
-    }
+    # optimade's landing page only reads the endpoint names (the keys).
+    landing_page_endpoints = dict.fromkeys(landing_endpoints or entry_collections)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def landing(request: Request) -> HTMLResponse:
-        return render_landing_page(config, landing_page_collections, str(request.url))
+        return render_landing_page(config, landing_page_endpoints, str(request.url))
 
     app.include_router(versions.router)
     for router in routers:
