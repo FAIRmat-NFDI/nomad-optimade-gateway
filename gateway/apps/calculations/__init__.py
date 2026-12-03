@@ -1,7 +1,7 @@
 """NOMAD calculations: entries with a simulation program name, exposed as
 OPTIMADE `structures`."""
 
-from app.apps.base import OptimadeAppSpec
+from gateway.apps.base import OptimadeAppSpec
 
 #: OPTIMADE field name -> NOMAD search quantity.
 ALIASES = {

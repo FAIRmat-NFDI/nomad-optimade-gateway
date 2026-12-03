@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
 
 # Then the application itself.
-COPY app app
+COPY gateway gateway
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 
@@ -31,4 +31,4 @@ USER optimade
 
 EXPOSE 8000
 # One worker per container; scale with replicas. Override with e.g. `--workers 4`.
-CMD ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["fastapi", "run", "gateway/main.py", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

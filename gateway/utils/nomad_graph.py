@@ -10,7 +10,7 @@ from optimade.server.logger import get_logger
 from optimade.server.mappers import BaseResourceMapper
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
 
-from app.utils.filtertransformers.nomad_graph import NomadGraphTransformer
+from gateway.utils.filtertransformers import NomadGraphTransformer
 
 _METER_TO_ANGSTROM = 1e10
 

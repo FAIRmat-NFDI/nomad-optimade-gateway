@@ -20,7 +20,7 @@ from optimade.server.mappers import LinksMapper, ReferenceMapper
 from optimade.server.routers import index_info, links
 from starlette.types import Receive, Scope, Send
 
-from app.apps.base import (
+from gateway.apps.base import (
     OptimadeAppSpec,
     build_optimade_app,
     create_database_app,
@@ -28,8 +28,8 @@ from app.apps.base import (
     link_entry,
     root_link,
 )
-from app.config import ServerConfig
-from app.utils.entry_collections.in_memory import InMemoryCollection
+from gateway.config import ServerConfig
+from gateway.utils.in_memory import InMemoryCollection
 
 __all__ = ("OptimadeGateway",)
 

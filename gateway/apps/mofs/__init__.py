@@ -1,8 +1,8 @@
 """Metal-organic frameworks: NOMAD entries with a topology labelled `MOF`,
 exposed as OPTIMADE `structures`."""
 
-from app.apps.base import OptimadeAppSpec
-from app.apps.calculations import ALIASES as CALCULATION_ALIASES
+from gateway.apps.base import OptimadeAppSpec
+from gateway.apps.calculations import ALIASES as CALCULATION_ALIASES
 
 #: Starts from the calculations mapping; override entries here where the
 #: MOF data keeps a quantity somewhere else in NOMAD.

@@ -1,6 +1,6 @@
 """Factories and shared helpers that build OPTIMADE FastAPI applications.
 
-The gateway (`app.gateway.OptimadeGateway`) serves several OPTIMADE databases
+The gateway (`gateway.gateway.OptimadeGateway`) serves several OPTIMADE databases
 (e.g. ``/calculations``, ``/mofs``) from one process, plus an index
 meta-database that links to them. All databases share the same routers, filter parser/transformer and NOMAD
 backend (`NomadGraphCollection`); what differs between them is captured
@@ -15,7 +15,7 @@ declaratively in an `OptimadeAppSpec`:
 All endpoints use optimade's own routers, which read everything they need
 from ``request.app.state``, so each separate FastAPI app (built by
 `build_optimade_app`, for databases through `create_database_app`) carries its
-own ``state.config`` and ``state.entry_collections``; ``app.gateway`` mounts
+own ``state.config`` and ``state.entry_collections``; ``gateway.gateway`` mounts
 them together. Their ``structures`` are backed by NOMAD; ``links`` and ``references``
 are small in-memory collections filled at start-up (`InMemoryCollection`),
 with optimade's full filter support.
@@ -46,9 +46,9 @@ from optimade.server.routers import (
 from optimade.server.routers.landing import render_landing_page
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
-from app.config import ServerConfig
-from app.utils.entry_collections.in_memory import InMemoryCollection
-from app.utils.entry_collections.nomad_graph import NomadGraphCollection
+from gateway.config import ServerConfig
+from gateway.utils.in_memory import InMemoryCollection
+from gateway.utils.nomad_graph import NomadGraphCollection
 
 __all__ = (
     "OptimadeAppSpec",

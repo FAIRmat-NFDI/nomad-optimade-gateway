@@ -48,11 +48,11 @@ testing = [
 include-package-data = true
 
 [tool.setuptools.packages.find]
-include = ["app*"]
+include = ["gateway*"]
 namespaces = false
 
 [tool.fastapi]
-entrypoint = "app.main:app"
+entrypoint = "gateway.main:app"
 
 [tool.uv]
 # Do not install the `dev` group by default; opt in with `--group dev`.

@@ -17,7 +17,7 @@ from it.
 ## Endpoints
 
 The gateway serves several OPTIMADE databases, each a separate FastAPI app
-registered with the gateway in `app/main.py`; the index links to all of them:
+registered with the gateway in `gateway/main.py`; the index links to all of them:
 
 | Path              | Content                                       |
 | ----------------- | --------------------------------------------- |
@@ -31,7 +31,7 @@ docs at `<path>/v1/extensions/docs`.
 ## Layout
 
 ```
-app/
+gateway/
   main.py               registers the databases with the gateway
   gateway.py            OptimadeGateway: mounts the databases and builds the
                         index linking to them
@@ -40,18 +40,18 @@ app/
     base.py             OptimadeAppSpec and the app factories
     calculations/, mofs/  one OptimadeAppSpec per database
   utils/
-    filtertransformers/nomad_graph.py
+    filtertransformers.py
                         OPTIMADE filter -> NOMAD query
-    entry_collections/nomad_graph.py
+    nomad_graph.py
                         runs queries against NOMAD's Graph API
-    entry_collections/in_memory.py
+    in_memory.py
                         small in-memory collections (links, references)
 ```
 
 All endpoints use optimade's own routers, and all databases share the filter
 parser, the transformer and the NOMAD collection. `links` and `references` are
 small in-memory collections filled at start-up
-(`app/utils/entry_collections/in_memory.py`).
+(`gateway/utils/in_memory.py`).
 
 Each database's `OptimadeAppSpec` sets what differs between databases: the
 OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is
@@ -60,8 +60,6 @@ AND-ed with every request (for example, only entries with a topology labelled
 
 ### Adding a database
 
-1. Create `app/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`
-   and `app = create_database_app(SPEC, CONFIG)`.
-2. Mount it in `app/main.py`: `app.mount("/<name>", <name>.app)`.
-3. Add its spec to `DATABASES` in `app/apps/index/__init__.py` so the index
-   links to it.
+1. Create `gateway/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`.
+2. Register it in `gateway/main.py`: `app.register(<name>.SPEC)`. It is mounted
+   at `/<name>/` and the index links to it automatically.
