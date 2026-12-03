@@ -12,8 +12,6 @@ match what is mounted.
 
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
-from optimade.models import LinksResource
-from optimade.server.mappers import LinksMapper
 from optimade.server.routers import index_info
 
 from gateway.apps import (
@@ -83,7 +81,7 @@ class OptimadeGateway:
                 "default_db": self.specs[0].name,
             }
         )
-        flat_links = [root_link(config.index_base_url, config.provider)] + [
+        index_links = [root_link(config.index_base_url, config.provider)] + [
             link_entry(
                 id=spec.name,
                 name=spec.title,
@@ -94,22 +92,17 @@ class OptimadeGateway:
             )
             for spec in self.specs
         ]
-        mapper = LinksMapper(config)
-        index = build_optimade_app(
+        return build_optimade_app(
             config,
             title="OPTIMADE API - index meta-database",
             description="Index meta-database of the NOMAD OPTIMADE gateway, "
             "linking to the OPTIMADE databases it serves: "
             + ", ".join(f"`{spec.name}`" for spec in self.specs)
             + ".",
-            # The links are fixed by the registered databases: served as a list
-            # (`app.state.links`) by the gateway's links router, not from a
-            # collection.
+            # No entry collections: the links are fixed by the registered
+            # databases and served by the static links router.
             entry_collections={},
+            links=index_links,
             routers=[index_info.router, links.router],
             landing_endpoints=["links"],
         )
-        index.state.links = [
-            LinksResource(**mapper.map_back(link)) for link in flat_links
-        ]
-        return index

@@ -40,19 +40,19 @@ src/gateway/            the installable package
                         the app serving them and the index linking to them
   apps.py               OptimadeAppSpec and the app factories
   config.py             ServerConfig: the settings the gateway and optimade read
-  routers/              /info (only the served entry types), /links, /references
+  routers/              /info (only the served entry types), static /links and
+                        /references
   utils/
     filtertransformers.py
                         OPTIMADE filter -> NOMAD query
     nomad_graph.py
                         runs queries against NOMAD's Graph API
-    in_memory.py
-                        small in-memory collections (links, references)
 ```
-All endpoints use optimade's own routers, and all databases share the filter
-parser, the transformer and the NOMAD collection. `links` and `references` are
-small in-memory collections filled at start-up
-(`src/gateway/utils/in_memory.py`).
+
+`structures` uses optimade's own router, and all databases share the filter
+parser, the transformer and the NOMAD collection. `links` (fixed at start-up)
+and `references` (always empty, as NOMAD has none) are static: the gateway's
+own routers serve them and ignore query parameters such as `filter`.
 
 Each database's `OptimadeAppSpec` sets what differs between databases: the
 OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is

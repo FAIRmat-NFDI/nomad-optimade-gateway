@@ -1,3 +1,7 @@
+"""`/references`, always empty: NOMAD offers no OPTIMADE references, so there
+is no collection behind it. Query parameters are accepted but ignored.
+"""
+
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request

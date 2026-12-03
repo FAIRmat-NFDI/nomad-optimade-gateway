@@ -1,8 +1,9 @@
 """`/links` served from a fixed list of `LinksResource`s in `app.state.links`.
 
-Used by the index meta-database, whose links (`root` and one `child` per
-registered database) are known at start-up, so it needs no entry collection.
-Filtering is not supported: clients get the whole (short) list.
+The gateway's links are known at start-up (the index's `root` and `child`
+links, each database's `root` link back to the index), so no entry collection
+is needed. Query parameters such as `filter` are not supported: clients get
+the whole (short) list.
 """
 
 from typing import Annotated, Any
