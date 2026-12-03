@@ -16,18 +16,29 @@ mount it below, and add its spec to ``DATABASES`` in ``app/apps/index``.
 """
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 
-from app.apps import index, mofs, structures
+from app import index
+from app.apps import mofs, structures
 from app.config import CONFIG
 
-# The container app has no routes or docs of its own: every request is served
-# by one of the mounted apps.
+# The container app has no docs of its own and only one route, redirecting
+# ``/`` to the index meta-database: every other request is served by one of the
+# mounted apps.
 app = FastAPI(
     root_path=CONFIG.root_path or "",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
 )
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    # Relative, so it stays correct behind a proxy that adds a path prefix.
+    return RedirectResponse("index/")
+
+
+app.mount("/index", index.app)
 app.mount("/structures", structures.app)
 app.mount("/mofs", mofs.app)
-app.mount("/index", index.app)
