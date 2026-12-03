@@ -14,9 +14,10 @@ from typing import Any
 
 from optimade.filtertransformers.mongo import MongoTransformer
 from optimade.models import EntryResource
-from optimade.server.config import ServerConfig
 from optimade.server.entry_collections import EntryCollection, PaginationMechanism
 from optimade.server.mappers import BaseResourceMapper
+
+from gateway.config import ServerConfig
 
 __all__ = ("InMemoryCollection",)
 

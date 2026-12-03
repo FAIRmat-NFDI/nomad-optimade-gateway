@@ -4,12 +4,12 @@ from typing import Any, Optional
 
 import requests
 from optimade.models import EntryResource
-from optimade.server.config import ServerConfig
 from optimade.server.entry_collections import EntryCollection, PaginationMechanism
 from optimade.server.logger import get_logger
 from optimade.server.mappers import BaseResourceMapper
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
 
+from gateway.config import ServerConfig
 from gateway.utils.filtertransformers import NomadGraphTransformer
 
 _METER_TO_ANGSTROM = 1e10

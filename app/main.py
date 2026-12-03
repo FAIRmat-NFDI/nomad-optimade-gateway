@@ -17,10 +17,10 @@ below.
 """
 
 from app.apps import calculations, mofs
-from gateway.config import load_config
+from gateway.config import ServerConfig
 from gateway.gateway import OptimadeGateway
 
-CONFIG = load_config(
+CONFIG = ServerConfig(
     debug=False,
     nomad_base_url="https://nomad-lab.eu/backend/api/v1",
     base_url="http://localhost:5000",
@@ -37,6 +37,8 @@ CONFIG = load_config(
     },
 )
 
-app = OptimadeGateway(CONFIG)
-app.register(calculations.SPEC)  # the first is the index's default database
-app.register(mofs.SPEC)
+gateway = OptimadeGateway(CONFIG)
+gateway.register(calculations.SPEC)  # the first is the index's default database
+gateway.register(mofs.SPEC)
+
+app = gateway.build()

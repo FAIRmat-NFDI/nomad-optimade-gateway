@@ -20,6 +20,6 @@ IMPLEMENTATION = Implementation(
     maintainer={"email": "support@nomad-lab.eu"},
 )
 """This OPTIMADE implementation, reported by the index and every database
-whatever the configuration says (`OptimadeGateway` applies it)."""
+whatever the configuration says (a fixed `ServerConfig` attribute)."""
 
 __all__ = ["IMPLEMENTATION", "__version__"]

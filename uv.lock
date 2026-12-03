@@ -973,6 +973,7 @@ default-groups = []
 dependencies = [
     { name = "fastapi", extra = ["standard"] },
     { name = "optimade" },
+    { name = "pydantic-settings" },
 ]
 
 [package.optional-dependencies]
@@ -986,6 +987,7 @@ testing = [
 requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = ">=0.165.0" },
     { name = "optimade", editable = "deps/optimade-python-tools" },
+    { name = "pydantic-settings", specifier = ">=2" },
     { name = "pytest", marker = "extra == 'testing'", specifier = ">=8.3,<10.0" },
     { name = "pytest-asyncio", marker = "extra == 'testing'", specifier = ">=0.25,<2.0" },
     { name = "pytest-cov", marker = "extra == 'testing'", specifier = ">=6,<8" },

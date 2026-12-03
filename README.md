@@ -37,10 +37,10 @@ app/                    the deployment
   apps/
     calculations/, mofs/  one OptimadeAppSpec per database
 src/gateway/            the installable package
-  gateway.py            OptimadeGateway: mounts the databases and builds the
-                        index linking to them
+  gateway.py            OptimadeGateway: collects the databases, then builds
+                        the app serving them and the index linking to them
   apps.py               OptimadeAppSpec and the app factories
-  config.py             ServerConfig, with the NOMAD settings added
+  config.py             ServerConfig: the settings the gateway and optimade read
   routers/              /info (only the served entry types), /links, /references
   utils/
     filtertransformers.py
@@ -63,5 +63,5 @@ AND-ed with every request (for example, only entries with a topology labelled
 ### Adding a database
 
 1. Create `app/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`.
-2. Register it in `app/main.py`: `app.register(<name>.SPEC)`. It is mounted
+2. Register it in `app/main.py`: `gateway.register(<name>.SPEC)`. It is mounted
    at `/<name>/` and the index links to it automatically.
