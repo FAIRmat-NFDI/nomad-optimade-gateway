@@ -20,6 +20,6 @@
 
     "index_base_url": "http://localhost:5000",
 
-    "page_limit": 100,
+    "page_limit": 10,
     "page_limit_max": 10000
 }

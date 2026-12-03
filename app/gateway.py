@@ -29,7 +29,7 @@ from app.apps.base import (
     root_link,
 )
 from app.config import ServerConfig
-from app.server.entry_collections.in_memory import InMemoryCollection
+from app.utils.entry_collections.in_memory import InMemoryCollection
 
 __all__ = ("OptimadeGateway",)
 

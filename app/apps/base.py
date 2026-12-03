@@ -47,8 +47,8 @@ from optimade.server.routers.landing import render_landing_page
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
 from app.config import ServerConfig
-from app.server.entry_collections.in_memory import InMemoryCollection
-from app.server.entry_collections.nomad_graph import NomadGraphCollection
+from app.utils.entry_collections.in_memory import InMemoryCollection
+from app.utils.entry_collections.nomad_graph import NomadGraphCollection
 
 __all__ = (
     "OptimadeAppSpec",

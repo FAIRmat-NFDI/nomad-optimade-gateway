@@ -39,15 +39,19 @@ app/
   apps/
     base.py             OptimadeAppSpec and the app factories
     calculations/, mofs/  one OptimadeAppSpec per database
-  filtertransformer.py  OPTIMADE filter -> NOMAD query
-  server/entry_collections/nomad_graph.py
+  utils/
+    filtertransformers/nomad_graph.py
+                        OPTIMADE filter -> NOMAD query
+    entry_collections/nomad_graph.py
                         runs queries against NOMAD's Graph API
+    entry_collections/in_memory.py
+                        small in-memory collections (links, references)
 ```
 
 All endpoints use optimade's own routers, and all databases share the filter
 parser, the transformer and the NOMAD collection. `links` and `references` are
 small in-memory collections filled at start-up
-(`app/server/entry_collections/in_memory.py`).
+(`app/utils/entry_collections/in_memory.py`).
 
 Each database's `OptimadeAppSpec` sets what differs between databases: the
 OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is
