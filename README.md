@@ -10,9 +10,8 @@ against NOMAD's own API, so NOMAD needs no OPTIMADE index of its own.
 uv run fastapi dev --port 5000
 ```
 
-Default settings are in `app/main.py`; `OPTIMADE_*` environment variables
-override them (e.g. `OPTIMADE_BASE_URL=https://example.org/optimade`).
-`base_url` must be right: the URLs each database advertises are built from it.
+All settings are in `app/main.py`; none are read from the environment or
+config files. `base_url` must be right: the URLs each database advertises are built from it.
 
 ## Endpoints
 

@@ -1,8 +1,8 @@
 """ASGI entrypoint for the NOMAD OPTIMADE gateway.
 
 Run with e.g. ``fastapi run`` (uses ``[tool.fastapi] entrypoint``) or
-``uvicorn app.main:app``. The settings below are defaults: ``OPTIMADE_*``
-environment variables (e.g. ``OPTIMADE_BASE_URL``) override them.
+``uvicorn app.main:app``. All settings are below; none are read from the
+environment.
 
 The gateway mounts one FastAPI app per registered database, each described by
 a ``SPEC`` in its own package under ``app/apps/``, plus the index linking to
@@ -24,7 +24,6 @@ CONFIG = ServerConfig(
     debug=False,
     nomad_base_url="https://nomad-lab.eu/backend/api/v1",
     base_url="http://localhost:5000",
-    index_base_url="http://localhost:5000",
     page_limit=10,
     page_limit_max=10000,
     # The index's provider; each database's SPEC overrides some of its fields.

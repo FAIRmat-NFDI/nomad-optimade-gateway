@@ -54,6 +54,7 @@ from gateway.utils.in_memory import InMemoryCollection
 from gateway.utils.nomad_graph import NomadGraphCollection
 
 __all__ = (
+    "INDEX_PATH",
     "OptimadeAppSpec",
     "build_optimade_app",
     "create_database_app",
@@ -61,6 +62,10 @@ __all__ = (
     "link_entry",
     "root_link",
 )
+
+
+INDEX_PATH = "index"
+"""Where the gateway mounts the index meta-database; no database may use it."""
 
 
 @dataclass(frozen=True)
@@ -125,12 +130,11 @@ class OptimadeAppSpec:
 
 
 def index_base_url(config: ServerConfig) -> str | None:
-    """The index meta-database's URL: ``{base_url}/index``, where the gateway
-    mounts it, or the configured ``index_base_url`` when there is no ``base_url``.
-    """
+    """The index meta-database's URL, ``{base_url}/{INDEX_PATH}``, where the
+    gateway mounts it; `None` without a ``base_url``."""
     if not config.base_url:
-        return config.index_base_url
-    return f"{config.base_url.rstrip('/')}/index"
+        return None
+    return f"{config.base_url.rstrip('/')}/{INDEX_PATH}"
 
 
 def build_optimade_app(

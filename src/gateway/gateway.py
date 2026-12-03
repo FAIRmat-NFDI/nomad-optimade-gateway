@@ -17,6 +17,7 @@ from optimade.server.mappers import LinksMapper, ReferenceMapper
 from optimade.server.routers import index_info, links
 
 from gateway.apps import (
+    INDEX_PATH,
     OptimadeAppSpec,
     build_optimade_app,
     create_database_app,
@@ -28,8 +29,6 @@ from gateway.config import ServerConfig
 from gateway.utils.in_memory import InMemoryCollection
 
 __all__ = ("OptimadeGateway",)
-
-INDEX_PATH = "index"
 
 
 class OptimadeGateway:
