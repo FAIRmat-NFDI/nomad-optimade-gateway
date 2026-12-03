@@ -14,8 +14,8 @@ except (
 IMPLEMENTATION = Implementation(
     name="OPTIMADE Translation Service for NOMAD",
     version=__version__,
-    source_url="https://github.com/faIRmat-NFDI/nomad-optimade-gateway",
-    issue_tracker="https://github.com/faIRmat-NFDI/nomad-optimade-gateway/issues",
+    source_url="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway",
+    issue_tracker="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway/issues",
     homepage="https://nomad-lab.eu",
     maintainer={"email": "support@nomad-lab.eu"},
 )
