@@ -1,4 +1,4 @@
-"""Factory and shared helpers that build OPTIMADE FastAPI applications.
+"""Factories and shared helpers that build OPTIMADE FastAPI applications.
 
 The gateway serves several OPTIMADE databases (e.g. ``/calculations``, ``/mofs``)
 from one process, plus an index meta-database (``app/index``) that links to them.
@@ -13,7 +13,8 @@ declaratively in an `OptimadeAppSpec`:
 * a ``filter_locked`` restricting which NOMAD entries the database exposes.
 
 All endpoints use optimade's own routers, which read everything they need
-from ``request.app.state``, so each separate FastAPI app built here carries its
+from ``request.app.state``, so each separate FastAPI app (built by
+`build_optimade_app`, for databases through `create_database_app`) carries its
 own ``state.config`` and ``state.entry_collections``; ``app/main.py`` mounts
 them together. Their ``structures`` are backed by NOMAD; ``links`` and ``references``
 are small in-memory collections filled at start-up (`InMemoryCollection`),
@@ -24,23 +25,25 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import optimade
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import HTMLResponse
 from optimade.models import (
     LinksResource,
     ReferenceResource,
     StructureResource,
 )
+from optimade.server.entry_collections import EntryCollection
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
 from optimade.server.mappers import LinksMapper, ReferenceMapper, StructureMapper
 from optimade.server.mappers.entries import BaseResourceMapper
 from optimade.server.routers import (
     info,
-    landing,
     links,
     references,
     structures,
     versions,
 )
+from optimade.server.routers.landing import render_landing_page
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
 from app.config import ServerConfig
@@ -49,11 +52,10 @@ from app.server.entry_collections.nomad_graph import NomadGraphCollection
 
 __all__ = (
     "OptimadeAppSpec",
+    "build_optimade_app",
     "create_database_app",
-    "include_versioned",
     "index_base_url",
     "link_entry",
-    "new_app",
     "root_link",
 )
 
@@ -116,7 +118,22 @@ def index_base_url(config: ServerConfig) -> str | None:
     return f"{config.base_url.rstrip('/')}/index"
 
 
-def new_app(config: ServerConfig, title: str, description: str) -> FastAPI:
+def build_optimade_app(
+    config: ServerConfig,
+    *,
+    title: str,
+    description: str,
+    entry_collections: dict[str, EntryCollection],
+    routers: list[APIRouter],
+    landing_collections: list[str] | None = None,
+) -> FastAPI:
+    """An OPTIMADE app with the gateway's shared settings, ``state`` and
+    exception handlers, serving `routers` at the unversioned and the mandatory
+    ``/vMAJOR`` base URL.
+
+    The landing page lists the endpoints of `landing_collections` (default:
+    every entry collection), plus ``info``.
+    """
     app = FastAPI(
         title=title,
         description=description,
@@ -127,19 +144,28 @@ def new_app(config: ServerConfig, title: str, description: str) -> FastAPI:
         separate_input_output_schemas=False,
     )
     app.state.config = config
+    app.state.entry_collections = entry_collections
+    app.state.base_resource_mapper = BaseResourceMapper(config)
     for exception, handler in OPTIMADE_EXCEPTIONS:
         app.add_exception_handler(exception, handler)
-    return app
 
+    landing_page_collections = {
+        name: entry_collections[name]
+        for name in (landing_collections or entry_collections)
+    }
 
-def include_versioned(app: FastAPI, *routers) -> None:
-    """Serve routers at the unversioned and the mandatory ``/vMAJOR`` base URL."""
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    async def landing(request: Request) -> HTMLResponse:
+        return render_landing_page(config, landing_page_collections, str(request.url))
+
+    app.include_router(versions.router)
     for router in routers:
         app.include_router(router)
     for router in routers:
         app.include_router(
             router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
         )
+    return app
 
 
 def link_entry(
@@ -173,37 +199,29 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
     config = spec.config(base_config)
 
     _optimade_tools = f"https://github.com/Materials-Consortia/optimade-python-tools/tree/v{optimade.__version__}"
-    app = new_app(
+    return build_optimade_app(
         config,
         title=f"OPTIMADE API - {spec.title}",
         description=f"{spec.description}\n\nThis specification is generated using "
         f"[`optimade-python-tools`]({_optimade_tools}) v{optimade.__version__}.",
+        entry_collections={
+            "links": InMemoryCollection(
+                LinksResource,
+                LinksMapper(config),
+                config,
+                [root_link(config)] if config.index_base_url else [],
+            ),
+            # NOMAD offers no OPTIMADE references: served empty.
+            "references": InMemoryCollection(
+                ReferenceResource, ReferenceMapper(config), config
+            ),
+            "structures": NomadGraphCollection(
+                name=spec.name,
+                resource_cls=StructureResource,
+                resource_mapper=spec.mapper_cls(config),
+                config=config,
+                filter_locked=spec.filter_locked,
+            ),
+        },
+        routers=[info.router, links.router, references.router, structures.router],
     )
-
-    app.state.entry_collections = {
-        "links": InMemoryCollection(
-            LinksResource,
-            LinksMapper(config),
-            config,
-            [root_link(config)] if config.index_base_url else [],
-        ),
-        # NOMAD offers no OPTIMADE references: served empty.
-        "references": InMemoryCollection(
-            ReferenceResource, ReferenceMapper(config), config
-        ),
-        "structures": NomadGraphCollection(
-            name=spec.name,
-            resource_cls=StructureResource,
-            resource_mapper=spec.mapper_cls(config),
-            config=config,
-            filter_locked=spec.filter_locked,
-        ),
-    }
-    app.state.base_resource_mapper = BaseResourceMapper(config)
-
-    app.include_router(landing.router)
-    app.include_router(versions.router)
-    include_versioned(
-        app, info.router, links.router, references.router, structures.router
-    )
-    return app
