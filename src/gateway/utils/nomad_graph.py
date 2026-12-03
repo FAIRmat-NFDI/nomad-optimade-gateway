@@ -1,6 +1,6 @@
 import re
 from collections import Counter
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import requests
 from optimade.models import EntryResource
@@ -9,8 +9,10 @@ from optimade.server.logger import get_logger
 from optimade.server.mappers import BaseResourceMapper
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
 
-from gateway.config import ServerConfig
 from gateway.utils.filtertransformers import NomadGraphTransformer
+
+if TYPE_CHECKING:  # gateway.gateway imports this module (through gateway.apps)
+    from gateway.gateway import ServerConfig
 
 _METER_TO_ANGSTROM = 1e10
 
@@ -58,7 +60,7 @@ class NomadGraphCollection(EntryCollection):
         name: str,
         resource_cls: type[EntryResource],
         resource_mapper: BaseResourceMapper,
-        config: ServerConfig,
+        config: "ServerConfig",
         session: Optional["requests.Session"] = None,
         filter_locked: dict[str, Any] | None = None,
     ):

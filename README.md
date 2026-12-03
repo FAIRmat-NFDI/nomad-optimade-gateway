@@ -38,9 +38,9 @@ app/                    the deployment
                         one OptimadeAppSpec per database
 src/gateway/            the installable package
   gateway.py            OptimadeGateway: collects the databases, then builds
-                        the app serving them and the index linking to them
+                        the app serving them and the index linking to them;
+                        ServerConfig, what optimade reads per mounted app
   apps.py               OptimadeAppSpec and the app factories
-  config.py             ServerConfig: the settings the gateway and optimade read
   routers/              /info (only the served entry types), static /links and
                         /references
   utils/

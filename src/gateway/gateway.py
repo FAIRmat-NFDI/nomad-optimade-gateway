@@ -10,27 +10,79 @@ FastAPI app serving them plus the index meta-database that links to them.
 match what is mounted.
 """
 
-from typing import Any
+from typing import Any, ClassVar
 
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
-from optimade.models import LinksResource, Provider
+from optimade import __api_version__
+from optimade.models import Implementation, LinksResource, Provider
 from optimade.server.routers import index_info
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
+from gateway import IMPLEMENTATION
 from gateway.apps import (
     OptimadeAppSpec,
     build_optimade_app,
     create_database_app,
     link_entry,
 )
-from gateway.config import IndexConfig, ServerConfig
 from gateway.routers import links
 
-__all__ = ("INDEX_PATH", "OptimadeGateway")
+__all__ = ("INDEX_PATH", "IndexConfig", "OptimadeGateway", "ServerConfig")
 
 INDEX_PATH = "index"
 """Where the gateway mounts the index meta-database; no database may use it."""
+
+
+# What optimade (routers, mappers, entry collections, exception handlers) and
+# the NOMAD collection read from ``request.app.state.config``: the gateway
+# builds one per mounted app (each database, and the index).
+
+
+class ServerConfig(BaseModel):
+    """One mounted app's config: the gateway's settings (see `OptimadeGateway`)
+    plus, for a database, what its spec sets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Set by the gateway for each mounted app.
+
+    base_url: str | None
+    """This app's public URL."""
+    index_base_url: str | None
+    """The index's public URL."""
+    provider: Provider
+    debug: bool
+    nomad_api_url: str
+    nomad_api_token: str | None
+    page_limit: int = 20
+    page_limit_max: int = 500
+    license: AnyHttpUrl | None = None
+    default_db: str | None = None
+    """The index's default database."""
+    aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
+    length_aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
+    provider_fields: dict[str, list[str | dict[str, Any]]] = Field(default_factory=dict)
+
+    # Fixed: read by optimade, never changed by the gateway.
+
+    is_index: ClassVar[bool] = False
+    implementation: ClassVar[Implementation] = IMPLEMENTATION
+    schema_url: ClassVar[str] = (
+        f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade.json"
+    )
+    index_schema_url: ClassVar[str] = (
+        f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade_index.json"
+    )
+    validate_api_response: ClassVar[bool] = True
+    request_delay: ClassVar[float | None] = None
+    custom_landing_page: ClassVar[str | None] = None
+
+
+class IndexConfig(ServerConfig):
+    """The index meta-database's config: a `ServerConfig` that is the index."""
+
+    is_index: ClassVar[bool] = True
 
 
 class OptimadeGateway:
@@ -46,7 +98,7 @@ class OptimadeGateway:
         self,
         *,
         provider: Provider | dict[str, Any],
-        base_url: str | None = None,
+        base_url: str = "http://localhost:5000/",
         nomad_api_url: str = "http://localhost:8000/api/v1",
         nomad_api_token: str | None = None,
         debug: bool = False,
@@ -54,29 +106,37 @@ class OptimadeGateway:
         self.provider = Provider.model_validate(provider)
         """The index's provider; each database's spec overrides some of its
         fields."""
+
         self.base_url = base_url.rstrip("/") if base_url else None
         """Public URL the gateway is served at; each database is at
         ``{base_url}/{name}`` and the index at ``{base_url}/index``."""
+
         self.nomad_api_url = nomad_api_url
         """Base URL of the NOMAD API queried for entries. NOMAD's default
         ``api_base_path`` is ``/nomad-oasis``, so a local instance is usually
         at e.g. ``http://localhost:8000/nomad-oasis/api/v1``."""
+
         self.nomad_api_token = nomad_api_token
         """Optional bearer token for the NOMAD API."""
+
         self.debug = debug
         """Add tracebacks to error responses."""
+
         self.specs: list[OptimadeAppSpec] = []
         """The registered databases, in registration order."""
 
     def register(self, spec: OptimadeAppSpec) -> None:
         """Serve the database `spec` at ``/{spec.name}`` and link it from the
         index. The first one registered is the index's default database."""
+
         if spec.name == INDEX_PATH or spec.name in {s.name for s in self.specs}:
             raise ValueError(f"A database cannot be named {spec.name!r}: taken.")
+
         self.specs.append(spec)
 
     def build(self) -> FastAPI:
         """The FastAPI app serving the registered databases and their index."""
+
         if not self.specs:
             raise ValueError("The gateway needs at least one database.")
 

@@ -24,7 +24,7 @@ are static: the gateway's own routers serve them, without query parameters.
 """
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import optimade
 from fastapi import APIRouter, FastAPI, Request
@@ -39,10 +39,12 @@ from optimade.server.routers import structures, versions
 from optimade.server.routers.landing import render_landing_page
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
-from gateway.config import ServerConfig
 from gateway.routers import info, references
 from gateway.routers import links as links_router
 from gateway.utils.nomad_graph import NomadGraphCollection
+
+if TYPE_CHECKING:  # gateway.gateway imports this module
+    from gateway.gateway import ServerConfig
 
 __all__ = (
     "OptimadeAppSpec",
@@ -95,7 +97,7 @@ class OptimadeAppSpec:
 
 
 def build_optimade_app(
-    config: ServerConfig,
+    config: "ServerConfig",
     *,
     title: str,
     description: str,
@@ -162,7 +164,7 @@ def link_entry(
 
 
 def create_database_app(
-    spec: OptimadeAppSpec, config: ServerConfig, links: list[LinksResource]
+    spec: OptimadeAppSpec, config: "ServerConfig", links: list[LinksResource]
 ) -> FastAPI:
     """A regular OPTIMADE database app for `spec`, with the `config` the
     gateway built for it and the `links` its ``/links`` serves."""
