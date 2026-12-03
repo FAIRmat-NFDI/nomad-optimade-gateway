@@ -42,7 +42,7 @@ _ARCHIVE_COMPUTED_FIELDS = {"elements_ratios"}
 
 
 class NomadGraphCollection(EntryCollection):
-    """Queries NOMAD's own Graph API (`POST {nomad_base_url}/graph/query`) instead of
+    """Queries NOMAD's own Graph API (`POST {nomad_api_url}/graph/query`) instead of
     a private Elasticsearch index.
 
     OPTIMADE filters are compiled locally into NOMAD's own native search criteria
@@ -81,7 +81,7 @@ class NomadGraphCollection(EntryCollection):
         if config.nomad_api_token:
             self.session.headers["Authorization"] = f"Bearer {config.nomad_api_token}"
 
-        get_logger().info("Using: NOMAD Graph API backend at %s", config.nomad_base_url)
+        get_logger().info("Using: NOMAD Graph API backend at %s", config.nomad_api_url)
 
     def handle_query_params(
         self, params: EntryListingQueryParams | SingleEntryQueryParams
@@ -130,7 +130,7 @@ class NomadGraphCollection(EntryCollection):
         NOMAD instance, not assumed.
         """
         response = self.session.post(
-            f"{self.config.nomad_base_url}/graph/query",
+            f"{self.config.nomad_api_url}/graph/query",
             json={
                 "search": {
                     "m_request": {"query": metadata_query},
@@ -177,7 +177,7 @@ class NomadGraphCollection(EntryCollection):
         `structure_original` dict (empty when an entry has no such section).
         """
         response = self.session.post(
-            f"{self.config.nomad_base_url}/entries/archive/query",
+            f"{self.config.nomad_api_url}/entries/archive/query",
             json={
                 "owner": "public",
                 "query": {"entry_id:any": entry_ids},

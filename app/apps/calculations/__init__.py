@@ -29,6 +29,8 @@ SPEC = OptimadeAppSpec(
         "description": "Calculations in the NOMAD Repository and Archive, "
         "entries with a simulation program name.",
     },
+    page_limit=10,
+    page_limit_max=10000,
     aliases=ALIASES,
     length_aliases={
         "cartesian_site_positions": "nsites",

@@ -25,7 +25,7 @@ from gateway.apps import (
     link_entry,
     root_link,
 )
-from gateway.config import ServerConfig
+from gateway.config import IndexConfig, ServerConfig
 from gateway.utils.in_memory import InMemoryCollection
 
 __all__ = ("OptimadeGateway",)
@@ -57,12 +57,9 @@ class OptimadeGateway:
         if not self.specs:
             raise ValueError("The gateway needs at least one database.")
 
-        app = FastAPI(
-            root_path=self.config.root_path or "",
-            docs_url=None,
-            redoc_url=None,
-            openapi_url=None,
-        )
+        # Behind a proxy that strips a path prefix, run the server with
+        # ``--root-path <prefix>``.
+        app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
         @app.get("/", include_in_schema=False)
         def redirect_to_index() -> RedirectResponse:
@@ -77,9 +74,9 @@ class OptimadeGateway:
     def _create_index(self) -> FastAPI:
         """The index meta-database, linking to one child database per
         registered spec; the first is the default database."""
-        config = self.config.model_copy(
-            update={
-                "is_index": True,
+        config = IndexConfig(
+            **{
+                **dict(self.config),
                 # Mounted at ``/index``, so that is its base URL too.
                 "base_url": index_base_url(self.config),
                 "index_base_url": index_base_url(self.config),

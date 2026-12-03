@@ -21,6 +21,8 @@ SPEC = OptimadeAppSpec(
         "description": "Metal-organic frameworks in the NOMAD Repository and "
         "Archive, entries with a topology labelled MOF.",
     },
+    page_limit=10,
+    page_limit_max=10000,
     aliases=ALIASES,
     length_aliases={
         "cartesian_site_positions": "nsites",

@@ -13,7 +13,7 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
 from gateway import IMPLEMENTATION
 
-__all__ = ("ServerConfig",)
+__all__ = ("IndexConfig", "ServerConfig")
 
 
 class ServerConfig(BaseModel):
@@ -26,22 +26,12 @@ class ServerConfig(BaseModel):
         description="Public URL the gateway is served at; each database is at "
         "``{base_url}/{name}`` and the index at ``{base_url}/index``.",
     )
-    root_path: str | None = Field(
-        None,
-        description="ASGI root path, when a proxy serves the gateway under a "
-        "path prefix it strips.",
-    )
     provider: Provider = Field(
         description="The index's provider; each database's spec overrides some "
         "of its fields.",
     )
-    license: AnyHttpUrl | None = Field(
-        None, description="URL of the license of the served data."
-    )
-    page_limit: int = Field(20, description="Default number of entries per page.")
-    page_limit_max: int = Field(500, description="Largest page size allowed.")
     debug: bool = Field(False, description="Add tracebacks to error responses.")
-    nomad_base_url: str = Field(
+    nomad_api_url: str = Field(
         "http://localhost:8000/api/v1",
         description="Base URL of the NOMAD API queried for entries. NOMAD's "
         "default `api_base_path` is `/nomad-oasis`, so a local instance is "
@@ -53,7 +43,12 @@ class ServerConfig(BaseModel):
 
     # Set per database (or for the index) by the gateway, not by deployments.
 
-    is_index: bool = False
+    page_limit: int = 20
+    """Default number of entries per page, from the database's spec."""
+    page_limit_max: int = 500
+    """Largest page size allowed, from the database's spec."""
+    license: AnyHttpUrl | None = None
+    """The database's data license, from its spec; none for the index."""
     index_base_url: str | None = None
     """``{base_url}/index``, where the gateway mounts the index."""
     default_db: str | None = None
@@ -63,6 +58,7 @@ class ServerConfig(BaseModel):
 
     # Fixed: read by optimade, never changed by the gateway.
 
+    is_index: ClassVar[bool] = False
     implementation: ClassVar[Implementation] = IMPLEMENTATION
     schema_url: ClassVar[str] = (
         f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade.json"
@@ -73,3 +69,9 @@ class ServerConfig(BaseModel):
     validate_api_response: ClassVar[bool] = True
     request_delay: ClassVar[float | None] = None
     custom_landing_page: ClassVar[str | None] = None
+
+
+class IndexConfig(ServerConfig):
+    """The index meta-database's config: a `ServerConfig` that is the index."""
+
+    is_index: ClassVar[bool] = True

@@ -22,10 +22,8 @@ from gateway.gateway import OptimadeGateway
 
 CONFIG = ServerConfig(
     debug=False,
-    nomad_base_url="https://nomad-lab.eu/backend/api/v1",
+    nomad_api_url="https://nomad-lab.eu/backend/api/v1",
     base_url="http://localhost:5000",
-    page_limit=10,
-    page_limit_max=10000,
     # The index's provider; each database's SPEC overrides some of its fields.
     provider={
         "prefix": "nomad",

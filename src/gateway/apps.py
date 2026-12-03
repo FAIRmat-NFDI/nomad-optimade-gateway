@@ -47,6 +47,7 @@ from optimade.server.routers import (
 )
 from optimade.server.routers.landing import render_landing_page
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
+from pydantic import AnyHttpUrl
 
 from gateway.config import ServerConfig
 from gateway.routers import info
@@ -96,6 +97,17 @@ class OptimadeAppSpec:
     values. Keep the shared ``prefix`` unless the database's provider-specific
     fields (``_<prefix>_...``) should be named differently."""
 
+    license: str | None = None
+    """URL of the license of the database's data, reported by its ``/info``;
+    an ``https://spdx.org/licenses/<id>`` URL also lists ``<id>`` in
+    ``available_licenses``."""
+
+    page_limit: int = 20
+    """Default number of entries per page."""
+
+    page_limit_max: int = 500
+    """Largest page size a request may ask for."""
+
     mapper_cls: type[StructureMapper] = StructureMapper
 
     def base_url(self, config: ServerConfig) -> str | None:
@@ -109,7 +121,9 @@ class OptimadeAppSpec:
             update={
                 "base_url": self.base_url(base),
                 "index_base_url": index_base_url(base),
-                "is_index": False,
+                "page_limit": self.page_limit,
+                "page_limit_max": self.page_limit_max,
+                "license": AnyHttpUrl(self.license) if self.license else None,
                 "provider": Provider(
                     **{
                         **base.provider.model_dump(exclude_unset=True),
