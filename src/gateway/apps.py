@@ -9,8 +9,10 @@ declaratively in an `OptimadeAppSpec`:
 * the OPTIMADE -> NOMAD field mapping (``aliases``, ``length_aliases``,
   ``provider_fields``), which ends up in the per-app `ServerConfig` and is read
   by the per-app `StructureMapper` (the *strategy* the shared
-  `NomadGraphTransformer` uses to resolve field names), and
-* a ``filter_locked`` restricting which NOMAD entries the database exposes.
+  `NomadGraphTransformer` uses to resolve field names),
+* a ``filter_locked`` restricting which NOMAD entries the database exposes, and
+* the ``provider`` metadata reported in each response's ``meta``; the
+  ``implementation`` is shared by all databases.
 
 All endpoints use optimade's own routers, which read everything they need
 from ``request.app.state``, so each separate FastAPI app (built by
@@ -32,12 +34,12 @@ from optimade.models import (
     ReferenceResource,
     StructureResource,
 )
+from optimade.models.optimade_json import Provider
 from optimade.server.entry_collections import EntryCollection
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
 from optimade.server.mappers import LinksMapper, ReferenceMapper, StructureMapper
 from optimade.server.mappers.entries import BaseResourceMapper
 from optimade.server.routers import (
-    info,
     links,
     references,
     structures,
@@ -47,6 +49,7 @@ from optimade.server.routers.landing import render_landing_page
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
 
 from gateway.config import ServerConfig
+from gateway.routers import info
 from gateway.utils.in_memory import InMemoryCollection
 from gateway.utils.nomad_graph import NomadGraphCollection
 
@@ -82,6 +85,12 @@ class OptimadeAppSpec:
     filter_locked: dict[str, Any] | None = None
     """NOMAD query criteria AND-ed with every request's filter."""
 
+    provider: dict[str, Any] = field(default_factory=dict)
+    """This database's `Provider` fields (e.g. ``name``, ``description``),
+    applied over the config's shared ``provider``; unset fields keep the shared
+    values. Keep the shared ``prefix`` unless the database's provider-specific
+    fields (``_<prefix>_...``) should be named differently."""
+
     mapper_cls: type[StructureMapper] = StructureMapper
 
     def base_url(self, config: ServerConfig) -> str | None:
@@ -96,6 +105,12 @@ class OptimadeAppSpec:
                 "base_url": self.base_url(base),
                 "index_base_url": index_base_url(base),
                 "is_index": False,
+                "provider": Provider(
+                    **{
+                        **base.provider.model_dump(exclude_unset=True),
+                        **self.provider,
+                    }
+                ),
                 "aliases": {**base.aliases, "structures": dict(self.aliases)},
                 "length_aliases": {
                     **base.length_aliases,
@@ -183,13 +198,15 @@ def link_entry(
     }
 
 
-def root_link(config: ServerConfig) -> dict[str, Any]:
+def root_link(index_url: str | None, provider: Provider) -> dict[str, Any]:
+    """The ``root`` link to the index meta-database at `index_url`, named after
+    the gateway's shared `provider` (not a database's own)."""
     return link_entry(
         id="index",
-        name=config.provider.name,
+        name=provider.name,
         description="Index meta-database of the NOMAD OPTIMADE gateway",
-        base_url=config.index_base_url,
-        homepage=config.provider.homepage,
+        base_url=index_url,
+        homepage=provider.homepage,
         link_type="root",
     )
 
@@ -209,7 +226,9 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
                 LinksResource,
                 LinksMapper(config),
                 config,
-                [root_link(config)] if config.index_base_url else [],
+                [root_link(config.index_base_url, base_config.provider)]
+                if config.index_base_url
+                else [],
             ),
             # NOMAD offers no OPTIMADE references: served empty.
             "references": InMemoryCollection(

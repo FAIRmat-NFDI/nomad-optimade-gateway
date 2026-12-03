@@ -1,8 +1,8 @@
 """Metal-organic frameworks: NOMAD entries with a topology labelled `MOF`,
 exposed as OPTIMADE `structures`."""
 
-from gateway.apps.base import OptimadeAppSpec
-from gateway.apps.calculations import ALIASES as CALCULATION_ALIASES
+from app.apps.calculations import ALIASES as CALCULATION_ALIASES
+from gateway.apps import OptimadeAppSpec
 
 #: Starts from the calculations mapping; override entries here where the
 #: MOF data keeps a quantity somewhere else in NOMAD.
@@ -15,6 +15,11 @@ SPEC = OptimadeAppSpec(
     title="NOMAD metal-organic frameworks",
     description="Metal-organic frameworks in NOMAD (entries with a topology "
     "labelled MOF), served as OPTIMADE structures.",
+    provider={
+        "name": "NOMAD metal-organic frameworks",
+        "description": "Metal-organic frameworks in the NOMAD Repository and "
+        "Archive, entries with a topology labelled MOF.",
+    },
     aliases=ALIASES,
     length_aliases={
         "cartesian_site_positions": "nsites",

@@ -20,7 +20,7 @@ from optimade.server.mappers import LinksMapper, ReferenceMapper
 from optimade.server.routers import index_info, links
 from starlette.types import Receive, Scope, Send
 
-from gateway.apps.base import (
+from gateway.apps import (
     OptimadeAppSpec,
     build_optimade_app,
     create_database_app,
@@ -108,13 +108,13 @@ class OptimadeGateway(FastAPI):
                 "default_db": self._specs[0].name,
             }
         )
-        index_links = [root_link(config)] + [
+        index_links = [root_link(config.index_base_url, config.provider)] + [
             link_entry(
                 id=spec.name,
                 name=spec.title,
                 description=spec.description,
                 base_url=spec.base_url(self.config),
-                homepage=config.provider.homepage,
+                homepage=spec.config(self.config).provider.homepage,
                 link_type="child",
             )
             for spec in self._specs

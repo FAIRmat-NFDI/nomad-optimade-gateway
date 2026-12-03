@@ -1,7 +1,7 @@
 """NOMAD calculations: entries with a simulation program name, exposed as
 OPTIMADE `structures`."""
 
-from gateway.apps.base import OptimadeAppSpec
+from gateway.apps import OptimadeAppSpec
 
 #: OPTIMADE field name -> NOMAD search quantity.
 ALIASES = {
@@ -23,6 +23,11 @@ SPEC = OptimadeAppSpec(
     title="NOMAD calculations",
     description="NOMAD calculations (entries with a simulation program name), "
     "served as OPTIMADE structures.",
+    provider={
+        "name": "NOMAD calculations",
+        "description": "Calculations in the NOMAD Repository and Archive, "
+        "entries with a simulation program name.",
+    },
     aliases=ALIASES,
     length_aliases={
         "cartesian_site_positions": "nsites",

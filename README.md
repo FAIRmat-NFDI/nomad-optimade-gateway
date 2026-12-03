@@ -7,17 +7,17 @@ against NOMAD's own API, so NOMAD needs no OPTIMADE index of its own.
 ## Running
 
 ```sh
-OPTIMADE_CONFIG_FILE=optimade_config.json uv run fastapi dev --port 5000
+uv run fastapi dev --port 5000
 ```
 
-Settings come from `optimade_config.json` and `OPTIMADE_*` environment
-variables. `base_url` must be set: the URLs each database advertises are built
-from it.
+Default settings are in `app/main.py`; `OPTIMADE_*` environment variables
+override them (e.g. `OPTIMADE_BASE_URL=https://example.org/optimade`).
+`base_url` must be right: the URLs each database advertises are built from it.
 
 ## Endpoints
 
 The gateway serves several OPTIMADE databases, each a separate FastAPI app
-registered with the gateway in `gateway/main.py`; the index links to all of them:
+registered with the gateway in `app/main.py`; the index links to all of them:
 
 | Path              | Content                                       |
 | ----------------- | --------------------------------------------- |
@@ -31,14 +31,17 @@ docs at `<path>/v1/extensions/docs`.
 ## Layout
 
 ```
-gateway/
-  main.py               registers the databases with the gateway
+app/                    the deployment
+  main.py               default settings; registers the databases with the
+                        gateway
+  apps/
+    calculations/, mofs/  one OptimadeAppSpec per database
+src/gateway/            the installable package
   gateway.py            OptimadeGateway: mounts the databases and builds the
                         index linking to them
+  apps.py               OptimadeAppSpec and the app factories
   config.py             ServerConfig, with the NOMAD settings added
-  apps/
-    base.py             OptimadeAppSpec and the app factories
-    calculations/, mofs/  one OptimadeAppSpec per database
+  routers/              /info (only the served entry types), /links, /references
   utils/
     filtertransformers.py
                         OPTIMADE filter -> NOMAD query
@@ -47,11 +50,10 @@ gateway/
     in_memory.py
                         small in-memory collections (links, references)
 ```
-
 All endpoints use optimade's own routers, and all databases share the filter
 parser, the transformer and the NOMAD collection. `links` and `references` are
 small in-memory collections filled at start-up
-(`gateway/utils/in_memory.py`).
+(`src/gateway/utils/in_memory.py`).
 
 Each database's `OptimadeAppSpec` sets what differs between databases: the
 OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is
@@ -60,6 +62,6 @@ AND-ed with every request (for example, only entries with a topology labelled
 
 ### Adding a database
 
-1. Create `gateway/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`.
-2. Register it in `gateway/main.py`: `app.register(<name>.SPEC)`. It is mounted
+1. Create `app/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`.
+2. Register it in `app/main.py`: `app.register(<name>.SPEC)`. It is mounted
    at `/<name>/` and the index links to it automatically.

@@ -48,11 +48,12 @@ testing = [
 include-package-data = true
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["gateway*"]
 namespaces = false
 
 [tool.fastapi]
-entrypoint = "gateway.main:app"
+entrypoint = "app.main:app"
 
 [tool.uv]
 # Do not install the `dev` group by default; opt in with `--group dev`.
@@ -64,6 +65,8 @@ optimade = { path = "deps/optimade-python-tools", editable = true }
 
 [tool.ruff]
 target-version = "py311"
+# First-party code: the `gateway` package and the `app` deployment.
+src = ["src", "."]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "Q"]

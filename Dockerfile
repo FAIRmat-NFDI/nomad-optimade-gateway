@@ -16,14 +16,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
 
 # Then the application itself.
-COPY gateway gateway
+COPY src src
+COPY app app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 
-COPY optimade_config.json /srv/optimade_config.json
-
 ENV PATH="/srv/.venv/bin:$PATH" \
-    OPTIMADE_CONFIG_FILE=/srv/optimade_config.json \
     OPTIMADE_LOG_DIR=/tmp
 
 RUN useradd --system --uid 1000 optimade
@@ -31,4 +29,4 @@ USER optimade
 
 EXPOSE 8000
 # One worker per container; scale with replicas. Override with e.g. `--workers 4`.
-CMD ["fastapi", "run", "gateway/main.py", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

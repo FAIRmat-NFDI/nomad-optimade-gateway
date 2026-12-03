@@ -1,24 +1,33 @@
 """ASGI entrypoint for the NOMAD OPTIMADE gateway.
 
 Run with e.g. ``fastapi run`` (uses ``[tool.fastapi] entrypoint``) or
-``uvicorn gateway.main:app``. Configuration is read from ``OPTIMADE_*`` environment
-variables and the JSON/YAML file named by ``OPTIMADE_CONFIG_FILE``.
+``uvicorn app.main:app``. The settings below are defaults: ``OPTIMADE_*``
+environment variables (e.g. ``OPTIMADE_BASE_URL``) override them.
 
 The gateway mounts one FastAPI app per registered database, each described by
-a ``SPEC`` in its own package under ``gateway/apps/``, plus the index linking to
+a ``SPEC`` in its own package under ``app/apps/``, plus the index linking to
 them::
 
     /calculations/... NOMAD calculations         (docs: /calculations/v1/extensions/docs)
     /mofs/...         metal-organic frameworks   (docs: /mofs/v1/extensions/docs)
     /index/...        index meta-database        (docs: /index/v1/extensions/docs)
 
-To add a database: create ``gateway/apps/<name>/`` with a ``SPEC`` and register it
+To add a database: create ``app/apps/<name>/`` with a ``SPEC`` and register it
 below.
 """
 
-from gateway.apps import calculations, mofs
-from gateway.config import CONFIG
+from app.apps import calculations, mofs
+from gateway.config import load_config
 from gateway.gateway import OptimadeGateway
+
+CONFIG = load_config(
+    debug=False,
+    nomad_base_url="https://nomad-lab.eu/backend/api/v1",
+    base_url="http://localhost:5000",
+    index_base_url="http://localhost:5000",
+    page_limit=10,
+    page_limit_max=10000,
+)
 
 app = OptimadeGateway(CONFIG)
 app.register(calculations.SPEC)  # the first is the index's default database
