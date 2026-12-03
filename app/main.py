@@ -7,7 +7,7 @@ variables and the JSON/YAML file named by ``OPTIMADE_CONFIG_FILE``.
 The gateway is a thin FastAPI app that mounts separate, self-contained FastAPI
 apps, each defined in its own package under ``app/apps/``::
 
-    /structures/...   all NOMAD structures       (docs: /structures/v1/extensions/docs)
+    /calculations/... NOMAD calculations         (docs: /calculations/v1/extensions/docs)
     /mofs/...         metal-organic frameworks   (docs: /mofs/v1/extensions/docs)
     /index/...        index meta-database        (docs: /index/v1/extensions/docs)
 
@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 
 from app import index
-from app.apps import mofs, structures
+from app.apps import calculations, mofs
 from app.config import CONFIG
 
 # The container app has no docs of its own and only one route, redirecting
@@ -40,5 +40,5 @@ def root() -> RedirectResponse:
 
 
 app.mount("/index", index.app)
-app.mount("/structures", structures.app)
+app.mount("/calculations", calculations.app)
 app.mount("/mofs", mofs.app)

@@ -19,11 +19,11 @@ from it.
 The gateway serves several OPTIMADE databases, each a separate FastAPI app
 mounted in `app/main.py`:
 
-| Path            | Content                                  |
-| --------------- | ---------------------------------------- |
-| `/structures/`  | all public NOMAD entries                 |
-| `/mofs/`        | metal-organic frameworks                 |
-| `/index/`       | index meta-database linking to the above |
+| Path              | Content                                       |
+| ----------------- | --------------------------------------------- |
+| `/calculations/`  | NOMAD entries with a simulation program name  |
+| `/mofs/`          | metal-organic frameworks                      |
+| `/index/`         | index meta-database linking to the above      |
 
 Each app serves `/v1/info`, `/v1/links` and its entry endpoints, with API
 docs at `<path>/v1/extensions/docs`.
@@ -36,7 +36,7 @@ app/
   config.py             ServerConfig, with the NOMAD settings added
   apps/
     base.py             OptimadeAppSpec and the app factories
-    structures/, mofs/  one OptimadeAppSpec and app per database
+    calculations/, mofs/  one OptimadeAppSpec and app per database
     index/              the index meta-database
   filtertransformer.py  OPTIMADE filter -> NOMAD query
   server/entry_collections/nomad_graph.py

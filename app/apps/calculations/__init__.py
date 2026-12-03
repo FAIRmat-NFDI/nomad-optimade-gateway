@@ -1,4 +1,5 @@
-"""All NOMAD entries with a structure, exposed as OPTIMADE `structures`."""
+"""NOMAD calculations: entries with a simulation program name, exposed as
+OPTIMADE `structures`."""
 
 from app.apps.base import OptimadeAppSpec, create_database_app
 from app.config import CONFIG
@@ -19,15 +20,18 @@ ALIASES = {
 }
 
 SPEC = OptimadeAppSpec(
-    name="structures",
-    title="NOMAD structures",
-    description="All public NOMAD entries, served as OPTIMADE structures.",
+    name="calculations",
+    title="NOMAD calculations",
+    description="NOMAD calculations (entries with a simulation program name), "
+    "served as OPTIMADE structures.",
     aliases=ALIASES,
     length_aliases={
         "cartesian_site_positions": "nsites",
         "species_at_sites": "nsites",
     },
     provider_fields=["upload_id", "upload_create_time"],
+    # Entries that have a `results.method.simulation.program_name` quantity.
+    filter_locked={"quantities": "results.method.simulation.program_name"},
 )
 
 app = create_database_app(SPEC, CONFIG)

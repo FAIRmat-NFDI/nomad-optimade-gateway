@@ -2,13 +2,13 @@
 exposed as OPTIMADE `structures`."""
 
 from app.apps.base import OptimadeAppSpec, create_database_app
-from app.apps.structures import ALIASES as STRUCTURE_ALIASES
+from app.apps.calculations import ALIASES as CALCULATION_ALIASES
 from app.config import CONFIG
 
-#: Starts from the generic structure mapping; override entries here where the
+#: Starts from the calculations mapping; override entries here where the
 #: MOF data keeps a quantity somewhere else in NOMAD.
 ALIASES = {
-    **STRUCTURE_ALIASES,
+    **CALCULATION_ALIASES,
 }
 
 SPEC = OptimadeAppSpec(
