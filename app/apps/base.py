@@ -1,7 +1,7 @@
-"""Factories that build OPTIMADE FastAPI applications.
+"""Factory and shared helpers that build OPTIMADE FastAPI applications.
 
 The gateway serves several OPTIMADE databases (e.g. ``/structures``, ``/mofs``)
-from one process, plus an index meta-database at the root that links to them.
+from one process, plus an index meta-database (``app/index``) that links to them.
 All databases share the same routers, filter parser/transformer and NOMAD
 backend (`NomadGraphCollection`); what differs between them is captured
 declaratively in an `OptimadeAppSpec`:
@@ -34,7 +34,6 @@ from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
 from optimade.server.mappers import LinksMapper, ReferenceMapper, StructureMapper
 from optimade.server.mappers.entries import BaseResourceMapper
 from optimade.server.routers import (
-    index_info,
     info,
     landing,
     links,
@@ -48,7 +47,14 @@ from app.config import ServerConfig
 from app.server.entry_collections.in_memory import InMemoryCollection
 from app.server.entry_collections.nomad_graph import NomadGraphCollection
 
-__all__ = ("OptimadeAppSpec", "create_database_app", "create_index_app")
+__all__ = (
+    "OptimadeAppSpec",
+    "create_database_app",
+    "include_versioned",
+    "link_entry",
+    "new_app",
+    "root_link",
+)
 
 
 @dataclass(frozen=True)
@@ -100,7 +106,7 @@ class OptimadeAppSpec:
         )
 
 
-def _new_app(config: ServerConfig, title: str, description: str) -> FastAPI:
+def new_app(config: ServerConfig, title: str, description: str) -> FastAPI:
     app = FastAPI(
         title=title,
         description=description,
@@ -116,7 +122,7 @@ def _new_app(config: ServerConfig, title: str, description: str) -> FastAPI:
     return app
 
 
-def _include_versioned(app: FastAPI, *routers) -> None:
+def include_versioned(app: FastAPI, *routers) -> None:
     """Serve routers at the unversioned and the mandatory ``/vMAJOR`` base URL."""
     for router in routers:
         app.include_router(router)
@@ -126,7 +132,7 @@ def _include_versioned(app: FastAPI, *routers) -> None:
         )
 
 
-def _link(
+def link_entry(
     id: str, name: str, description: str, base_url: str | None, homepage, link_type: str
 ) -> dict[str, Any]:
     """A links entry in the flat form optimade's `LinksMapper` reads back."""
@@ -141,8 +147,8 @@ def _link(
     }
 
 
-def _root_link(config: ServerConfig) -> dict[str, Any]:
-    return _link(
+def root_link(config: ServerConfig) -> dict[str, Any]:
+    return link_entry(
         id="index",
         name=config.provider.name,
         description="Index meta-database of the NOMAD OPTIMADE gateway",
@@ -157,7 +163,7 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
     config = spec.config(base_config)
 
     _optimade_tools = f"https://github.com/Materials-Consortia/optimade-python-tools/tree/v{optimade.__version__}"
-    app = _new_app(
+    app = new_app(
         config,
         title=f"OPTIMADE API - {spec.title}",
         description=f"{spec.description}\n\nThis specification is generated using "
@@ -169,7 +175,7 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
             LinksResource,
             LinksMapper(config),
             config,
-            [_root_link(config)] if config.index_base_url else [],
+            [root_link(config)] if config.index_base_url else [],
         ),
         # NOMAD offers no OPTIMADE references: served empty.
         "references": InMemoryCollection(
@@ -187,63 +193,7 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
 
     app.include_router(landing.router)
     app.include_router(versions.router)
-    _include_versioned(
+    include_versioned(
         app, info.router, links.router, references.router, structures.router
     )
-    return app
-
-
-def create_index_app(
-    specs: list[OptimadeAppSpec], base_config: ServerConfig
-) -> FastAPI:
-    """Build the index meta-database, linking to one child database per spec.
-
-    The database apps themselves are built separately (`create_database_app`)
-    and mounted next to the index in ``app/main.py``.
-    """
-    if not specs:
-        raise ValueError("The index meta-database needs at least one database.")
-
-    config = base_config.model_copy(
-        update={
-            "is_index": True,
-            "index_base_url": base_config.base_url or base_config.index_base_url,
-            "default_db": specs[0].name,
-        }
-    )
-
-    app = _new_app(
-        config,
-        title="OPTIMADE API - index meta-database",
-        description="Index meta-database of the NOMAD OPTIMADE gateway, linking "
-        "to the OPTIMADE databases it serves: "
-        + ", ".join(f"`{spec.name}`" for spec in specs)
-        + ".",
-    )
-    index_links = [_root_link(config)] + [
-        _link(
-            id=spec.name,
-            name=spec.title,
-            description=spec.description,
-            base_url=spec.base_url(base_config),
-            homepage=config.provider.homepage,
-            link_type="child",
-        )
-        for spec in specs
-    ]
-    app.state.entry_collections = {
-        "links": InMemoryCollection(
-            LinksResource, LinksMapper(config), config, index_links
-        ),
-        # Never served by the index, but optimade's `get_entries` resolves the
-        # default `include=references` against the app's collections.
-        "references": InMemoryCollection(
-            ReferenceResource, ReferenceMapper(config), config
-        ),
-    }
-    app.state.base_resource_mapper = BaseResourceMapper(config)
-
-    app.include_router(landing.router)
-    app.include_router(versions.router)
-    _include_versioned(app, index_info.router, links.router)
     return app
