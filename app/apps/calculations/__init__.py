@@ -1,8 +1,7 @@
 """NOMAD calculations: entries with a simulation program name, exposed as
 OPTIMADE `structures`."""
 
-from app.apps.base import OptimadeAppSpec, create_database_app
-from app.config import CONFIG
+from app.apps.base import OptimadeAppSpec
 
 #: OPTIMADE field name -> NOMAD search quantity.
 ALIASES = {
@@ -33,5 +32,3 @@ SPEC = OptimadeAppSpec(
     # Entries that have a `results.method.simulation.program_name` quantity.
     filter_locked={"quantities": "results.method.simulation.program_name"},
 )
-
-app = create_database_app(SPEC, CONFIG)

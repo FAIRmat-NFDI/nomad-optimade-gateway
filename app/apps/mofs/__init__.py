@@ -1,9 +1,8 @@
 """Metal-organic frameworks: NOMAD entries with a topology labelled `MOF`,
 exposed as OPTIMADE `structures`."""
 
-from app.apps.base import OptimadeAppSpec, create_database_app
+from app.apps.base import OptimadeAppSpec
 from app.apps.calculations import ALIASES as CALCULATION_ALIASES
-from app.config import CONFIG
 
 #: Starts from the calculations mapping; override entries here where the
 #: MOF data keeps a quantity somewhere else in NOMAD.
@@ -25,5 +24,3 @@ SPEC = OptimadeAppSpec(
     # Entries with a topology labelled as a metal-organic framework.
     filter_locked={"results.material.topology.label": "MOF"},
 )
-
-app = create_database_app(SPEC, CONFIG)

@@ -17,7 +17,7 @@ from it.
 ## Endpoints
 
 The gateway serves several OPTIMADE databases, each a separate FastAPI app
-mounted in `app/main.py`:
+registered with the gateway in `app/main.py`; the index links to all of them:
 
 | Path              | Content                                       |
 | ----------------- | --------------------------------------------- |
@@ -32,12 +32,13 @@ docs at `<path>/v1/extensions/docs`.
 
 ```
 app/
-  main.py               mounts the apps
+  main.py               registers the databases with the gateway
+  gateway.py            OptimadeGateway: mounts the databases and builds the
+                        index linking to them
   config.py             ServerConfig, with the NOMAD settings added
   apps/
     base.py             OptimadeAppSpec and the app factories
-    calculations/, mofs/  one OptimadeAppSpec and app per database
-    index/              the index meta-database
+    calculations/, mofs/  one OptimadeAppSpec per database
   filtertransformer.py  OPTIMADE filter -> NOMAD query
   server/entry_collections/nomad_graph.py
                         runs queries against NOMAD's Graph API

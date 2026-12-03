@@ -1,8 +1,8 @@
 """Factories and shared helpers that build OPTIMADE FastAPI applications.
 
-The gateway serves several OPTIMADE databases (e.g. ``/calculations``, ``/mofs``)
-from one process, plus an index meta-database (``app/index``) that links to them.
-All databases share the same routers, filter parser/transformer and NOMAD
+The gateway (`app.gateway.OptimadeGateway`) serves several OPTIMADE databases
+(e.g. ``/calculations``, ``/mofs``) from one process, plus an index
+meta-database that links to them. All databases share the same routers, filter parser/transformer and NOMAD
 backend (`NomadGraphCollection`); what differs between them is captured
 declaratively in an `OptimadeAppSpec`:
 
@@ -15,7 +15,7 @@ declaratively in an `OptimadeAppSpec`:
 All endpoints use optimade's own routers, which read everything they need
 from ``request.app.state``, so each separate FastAPI app (built by
 `build_optimade_app`, for databases through `create_database_app`) carries its
-own ``state.config`` and ``state.entry_collections``; ``app/main.py`` mounts
+own ``state.config`` and ``state.entry_collections``; ``app.gateway`` mounts
 them together. Their ``structures`` are backed by NOMAD; ``links`` and ``references``
 are small in-memory collections filled at start-up (`InMemoryCollection`),
 with optimade's full filter support.
@@ -110,7 +110,7 @@ class OptimadeAppSpec:
 
 
 def index_base_url(config: ServerConfig) -> str | None:
-    """The index meta-database's URL: ``{base_url}/index``, where ``app/main.py``
+    """The index meta-database's URL: ``{base_url}/index``, where the gateway
     mounts it, or the configured ``index_base_url`` when there is no ``base_url``.
     """
     if not config.base_url:
