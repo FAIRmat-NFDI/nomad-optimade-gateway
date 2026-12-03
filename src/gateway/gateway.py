@@ -20,6 +20,7 @@ from optimade.server.mappers import LinksMapper, ReferenceMapper
 from optimade.server.routers import index_info, links
 from starlette.types import Receive, Scope, Send
 
+from gateway import IMPLEMENTATION
 from gateway.apps import (
     OptimadeAppSpec,
     build_optimade_app,
@@ -58,7 +59,8 @@ class OptimadeGateway(FastAPI):
             openapi_url=None,
             lifespan=_lifespan,
         )
-        self.config = config
+        # The implementation is the gateway's own, not a setting.
+        self.config = config.model_copy(update={"implementation": IMPLEMENTATION})
         self.databases: dict[str, FastAPI] = {}
         """The registered databases' apps, by name, in registration order."""
         self._specs: list[OptimadeAppSpec] = []

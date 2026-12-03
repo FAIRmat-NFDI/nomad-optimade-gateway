@@ -1,28 +1,10 @@
 from typing import Annotated, Any
 
-from optimade.models import Implementation
 from optimade.server.config import ServerConfig as OptimadeConfig
 from pydantic import Field
 
-from gateway import __version__
-
 
 class ServerConfig(OptimadeConfig):
-    implementation: Annotated[
-        Implementation,
-        Field(
-            description="Introspective information about this OPTIMADE "
-            "implementation, shared by the index and every database."
-        ),
-    ] = Implementation(
-        name="OPTIMADE Translation Service for NOMAD",
-        version=__version__,
-        source_url="https://github.com/faIRmat-NFDI/nomad-optimade-gateway",
-        issue_tracker="https://github.com/faIRmat-NFDI/nomad-optimade-gateway/issues",
-        homepage="https://nomad-lab.eu",
-        maintainer={"email": "support@nomad-lab.eu"},
-    )
-
     nomad_base_url: Annotated[
         str,
         Field(
