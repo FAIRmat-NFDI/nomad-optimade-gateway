@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from optimade.models import Implementation, Provider
+from optimade.models import Implementation
 from optimade.server.config import ServerConfig as OptimadeConfig
 from pydantic import Field
 
@@ -17,26 +17,10 @@ class ServerConfig(OptimadeConfig):
     ] = Implementation(
         name="OPTIMADE Translation Service for NOMAD",
         version=__version__,
-        source_url="https://github.com/fekad/optimade-python-tools",
-        issue_tracker="https://github.com/fekad/optimade-python-tools/issues",
+        source_url="https://github.com/faIRmat-NFDI/nomad-optimade-gateway",
+        issue_tracker="https://github.com/faIRmat-NFDI/nomad-optimade-gateway/issues",
         homepage="https://nomad-lab.eu",
         maintainer={"email": "support@nomad-lab.eu"},
-    )
-
-    provider: Annotated[
-        Provider,
-        Field(
-            description=(
-                "The gateway's provider, reported by the index meta-database and "
-                "used by every database unless its spec overrides some fields."
-            )
-        ),
-    ] = Provider(
-        prefix="nomad",
-        name="NOMAD Repository and Archive",
-        description="NOMAD (Novel Materials Discovery) Laboratory data repository "
-        "for computational materials science",
-        homepage="https://nomad-lab.eu",
     )
 
     nomad_base_url: Annotated[

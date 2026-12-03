@@ -16,6 +16,7 @@ SPEC = OptimadeAppSpec(
     description="Metal-organic frameworks in NOMAD (entries with a topology "
     "labelled MOF), served as OPTIMADE structures.",
     provider={
+        "prefix": "nomad_mofs",
         "name": "NOMAD metal-organic frameworks",
         "description": "Metal-organic frameworks in the NOMAD Repository and "
         "Archive, entries with a topology labelled MOF.",

@@ -27,6 +27,14 @@ CONFIG = load_config(
     index_base_url="http://localhost:5000",
     page_limit=10,
     page_limit_max=10000,
+    # The index's provider; each database's SPEC overrides some of its fields.
+    provider={
+        "prefix": "nomad",
+        "name": "NOMAD Repository and Archive",
+        "description": "NOMAD (Novel Materials Discovery) Laboratory data "
+        "repository for computational materials science",
+        "homepage": "https://nomad-lab.eu",
+    },
 )
 
 app = OptimadeGateway(CONFIG)

@@ -24,6 +24,7 @@ SPEC = OptimadeAppSpec(
     description="NOMAD calculations (entries with a simulation program name), "
     "served as OPTIMADE structures.",
     provider={
+        "prefix": "nomad_calculations",
         "name": "NOMAD calculations",
         "description": "Calculations in the NOMAD Repository and Archive, "
         "entries with a simulation program name.",
