@@ -7,12 +7,12 @@ backend (`NomadGraphCollection`); what differs between them is captured
 declaratively in an `OptimadeAppSpec`:
 
 * the OPTIMADE -> NOMAD field mapping (``aliases``, ``length_aliases``,
-  ``provider_fields``), which ends up in the per-app `ServerConfig` and is read
-  by the per-app `StructureMapper` (the *strategy* the shared
+  ``provider_fields``), which the gateway puts in the database's `ServerConfig`
+  for the per-app `StructureMapper` (the *strategy* the shared
   `NomadGraphTransformer` uses to resolve field names),
-* a ``filter_locked`` restricting which NOMAD entries the database exposes, and
-* the ``provider`` metadata reported in each response's ``meta``; the
-  ``implementation`` is shared by all databases.
+* a ``filter_locked`` restricting which NOMAD entries the database exposes,
+* the ``provider`` fields, ``license`` and page limits reported or applied by
+  the database; the ``implementation`` is shared by all databases.
 
 The routers read everything they need from ``request.app.state``, so each
 separate FastAPI app (built by `build_optimade_app`, for databases through
@@ -31,7 +31,6 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from optimade.models import LinksResource, StructureResource
 from optimade.models.links import LinksResourceAttributes
-from optimade.models.optimade_json import Provider
 from optimade.server.entry_collections import EntryCollection
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
 from optimade.server.mappers import StructureMapper
@@ -39,25 +38,18 @@ from optimade.server.mappers.entries import BaseResourceMapper
 from optimade.server.routers import structures, versions
 from optimade.server.routers.landing import render_landing_page
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
-from pydantic import AnyHttpUrl
 
 from gateway.config import ServerConfig
-from gateway.routers import info, links, references
+from gateway.routers import info, references
+from gateway.routers import links as links_router
 from gateway.utils.nomad_graph import NomadGraphCollection
 
 __all__ = (
-    "INDEX_PATH",
     "OptimadeAppSpec",
     "build_optimade_app",
     "create_database_app",
-    "index_base_url",
     "link_entry",
-    "root_link",
 )
-
-
-INDEX_PATH = "index"
-"""Where the gateway mounts the index meta-database; no database may use it."""
 
 
 @dataclass(frozen=True)
@@ -84,7 +76,7 @@ class OptimadeAppSpec:
 
     provider: dict[str, Any] = field(default_factory=dict)
     """This database's `Provider` fields (e.g. ``name``, ``description``),
-    applied over the config's shared ``provider``; unset fields keep the shared
+    applied over the gateway's ``provider``; unset fields keep the gateway's
     values. Keep the shared ``prefix`` unless the database's provider-specific
     fields (``_<prefix>_...``) should be named differently."""
 
@@ -100,46 +92,6 @@ class OptimadeAppSpec:
     """Largest page size a request may ask for."""
 
     mapper_cls: type[StructureMapper] = StructureMapper
-
-    def base_url(self, config: ServerConfig) -> str | None:
-        if not config.base_url:
-            return None
-        return f"{config.base_url.rstrip('/')}/{self.name}"
-
-    def config(self, base: ServerConfig) -> ServerConfig:
-        """The shared config with this database's mapping and URLs applied."""
-        return base.model_copy(
-            update={
-                "base_url": self.base_url(base),
-                "index_base_url": index_base_url(base),
-                "page_limit": self.page_limit,
-                "page_limit_max": self.page_limit_max,
-                "license": AnyHttpUrl(self.license) if self.license else None,
-                "provider": Provider(
-                    **{
-                        **base.provider.model_dump(exclude_unset=True),
-                        **self.provider,
-                    }
-                ),
-                "aliases": {**base.aliases, "structures": dict(self.aliases)},
-                "length_aliases": {
-                    **base.length_aliases,
-                    "structures": dict(self.length_aliases),
-                },
-                "provider_fields": {
-                    **base.provider_fields,
-                    "structures": list(self.provider_fields),
-                },
-            }
-        )
-
-
-def index_base_url(config: ServerConfig) -> str | None:
-    """The index meta-database's URL, ``{base_url}/{INDEX_PATH}``, where the
-    gateway mounts it; `None` without a ``base_url``."""
-    if not config.base_url:
-        return None
-    return f"{config.base_url.rstrip('/')}/{INDEX_PATH}"
 
 
 def build_optimade_app(
@@ -209,22 +161,11 @@ def link_entry(
     )
 
 
-def root_link(index_url: str | None, provider: Provider) -> LinksResource:
-    """The ``root`` link to the index meta-database at `index_url`, named after
-    the gateway's shared `provider` (not a database's own)."""
-    return link_entry(
-        id="index",
-        name=provider.name,
-        description="Index meta-database of the NOMAD OPTIMADE gateway",
-        base_url=index_url,
-        homepage=provider.homepage,
-        link_type="root",
-    )
-
-
-def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> FastAPI:
-    """Build a regular OPTIMADE database application for one `spec`."""
-    config = spec.config(base_config)
+def create_database_app(
+    spec: OptimadeAppSpec, config: ServerConfig, links: list[LinksResource]
+) -> FastAPI:
+    """A regular OPTIMADE database app for `spec`, with the `config` the
+    gateway built for it and the `links` its ``/links`` serves."""
 
     _optimade_tools = f"https://github.com/Materials-Consortia/optimade-python-tools/tree/v{optimade.__version__}"
     return build_optimade_app(
@@ -247,9 +188,12 @@ def create_database_app(spec: OptimadeAppSpec, base_config: ServerConfig) -> Fas
                 filter_locked=spec.filter_locked,
             ),
         },
-        links=[root_link(config.index_base_url, base_config.provider)]
-        if config.index_base_url
-        else [],
-        routers=[info.router, links.router, references.router, structures.router],
+        links=links,
+        routers=[
+            info.router,
+            links_router.router,
+            references.router,
+            structures.router,
+        ],
         landing_endpoints=["links", "references", "structures"],
     )

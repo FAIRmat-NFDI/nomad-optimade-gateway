@@ -34,7 +34,8 @@ app/                    the deployment
   main.py               default settings; registers the databases with the
                         gateway
   apps/
-    calculations/, mofs/  one OptimadeAppSpec per database
+    calculations.py, mofs.py
+                        one OptimadeAppSpec per database
 src/gateway/            the installable package
   gateway.py            OptimadeGateway: collects the databases, then builds
                         the app serving them and the index linking to them
@@ -61,6 +62,6 @@ AND-ed with every request (for example, only entries with a topology labelled
 
 ### Adding a database
 
-1. Create `app/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`.
+1. Create `app/apps/<name>.py` defining `SPEC = OptimadeAppSpec(...)`.
 2. Register it in `app/main.py`: `gateway.register(<name>.SPEC)`. It is mounted
    at `/<name>/` and the index links to it automatically.

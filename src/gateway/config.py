@@ -1,7 +1,8 @@
-"""The gateway's settings: only what the gateway and the parts of optimade it
-uses (routers, mappers, entry collections, exception handlers) actually read.
+"""What optimade (routers, mappers, entry collections, exception handlers) and
+the NOMAD collection read from ``request.app.state.config``.
 
-Plain values passed in code (see ``app/main.py``): nothing is read from the
+Internal: `OptimadeGateway` builds one per mounted app (each database, and the
+index) from its own settings and the database's spec. Nothing is read from the
 environment, dotenv or config files.
 """
 
@@ -17,41 +18,26 @@ __all__ = ("IndexConfig", "ServerConfig")
 
 
 class ServerConfig(BaseModel):
+    """One mounted app's config: the gateway's settings (see `OptimadeGateway`)
+    plus, for a database, what its spec sets."""
+
     model_config = ConfigDict(extra="forbid")
 
-    # Deployment settings.
+    # Set by the gateway for each mounted app.
 
-    base_url: str | None = Field(
-        None,
-        description="Public URL the gateway is served at; each database is at "
-        "``{base_url}/{name}`` and the index at ``{base_url}/index``.",
-    )
-    provider: Provider = Field(
-        description="The index's provider; each database's spec overrides some "
-        "of its fields.",
-    )
-    debug: bool = Field(False, description="Add tracebacks to error responses.")
-    nomad_api_url: str = Field(
-        "http://localhost:8000/api/v1",
-        description="Base URL of the NOMAD API queried for entries. NOMAD's "
-        "default `api_base_path` is `/nomad-oasis`, so a local instance is "
-        "usually at e.g. 'http://localhost:8000/nomad-oasis/api/v1'.",
-    )
-    nomad_api_token: str | None = Field(
-        None, description="Optional bearer token for the NOMAD API."
-    )
-
-    # Set per database (or for the index) by the gateway, not by deployments.
-
+    base_url: str | None
+    """This app's public URL."""
+    index_base_url: str | None
+    """The index's public URL."""
+    provider: Provider
+    debug: bool
+    nomad_api_url: str
+    nomad_api_token: str | None
     page_limit: int = 20
-    """Default number of entries per page, from the database's spec."""
     page_limit_max: int = 500
-    """Largest page size allowed, from the database's spec."""
     license: AnyHttpUrl | None = None
-    """The database's data license, from its spec; none for the index."""
-    index_base_url: str | None = None
-    """``{base_url}/index``, where the gateway mounts the index."""
     default_db: str | None = None
+    """The index's default database."""
     aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
     length_aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
     provider_fields: dict[str, list[str | dict[str, Any]]] = Field(default_factory=dict)

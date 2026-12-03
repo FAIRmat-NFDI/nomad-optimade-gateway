@@ -1,4 +1,4 @@
-"""Metal-organic frameworks: NOMAD entries with a topology labelled `MOF`,
+"""Metal-Organic Frameworks: NOMAD entries with a topology labelled `MOF`,
 exposed as OPTIMADE `structures`."""
 
 from app.apps.calculations import ALIASES as CALCULATION_ALIASES
@@ -12,13 +12,13 @@ ALIASES = {
 
 SPEC = OptimadeAppSpec(
     name="mofs",
-    title="NOMAD metal-organic frameworks",
-    description="Metal-organic frameworks in NOMAD (entries with a topology "
+    title="NOMAD Metal-Organic Frameworks",
+    description="Metal-Organic Frameworks in NOMAD (entries with a topology "
     "labelled MOF), served as OPTIMADE structures.",
     provider={
         "prefix": "nomad_mofs",
-        "name": "NOMAD metal-organic frameworks",
-        "description": "Metal-organic frameworks in the NOMAD Repository and "
+        "name": "NOMAD Metal-Organic Frameworks",
+        "description": "Metal-Organic Frameworks in the NOMAD Repository and "
         "Archive, entries with a topology labelled MOF.",
     },
     page_limit=10,

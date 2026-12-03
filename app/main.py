@@ -5,22 +5,21 @@ Run with e.g. ``fastapi run`` (uses ``[tool.fastapi] entrypoint``) or
 environment.
 
 The gateway mounts one FastAPI app per registered database, each described by
-a ``SPEC`` in its own package under ``app/apps/``, plus the index linking to
+a ``SPEC`` in its own module under ``app/apps/``, plus the index linking to
 them::
 
     /calculations/... NOMAD calculations         (docs: /calculations/v1/extensions/docs)
     /mofs/...         metal-organic frameworks   (docs: /mofs/v1/extensions/docs)
     /index/...        index meta-database        (docs: /index/v1/extensions/docs)
 
-To add a database: create ``app/apps/<name>/`` with a ``SPEC`` and register it
+To add a database: create ``app/apps/<name>.py`` with a ``SPEC`` and register it
 below.
 """
 
 from app.apps import calculations, mofs
-from gateway.config import ServerConfig
 from gateway.gateway import OptimadeGateway
 
-CONFIG = ServerConfig(
+gateway = OptimadeGateway(
     debug=False,
     nomad_api_url="https://nomad-lab.eu/backend/api/v1",
     base_url="http://localhost:5000",
@@ -33,8 +32,6 @@ CONFIG = ServerConfig(
         "homepage": "https://nomad-lab.eu",
     },
 )
-
-gateway = OptimadeGateway(CONFIG)
 gateway.register(calculations.SPEC)  # the first is the index's default database
 gateway.register(mofs.SPEC)
 

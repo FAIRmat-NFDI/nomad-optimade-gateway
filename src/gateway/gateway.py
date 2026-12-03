@@ -1,7 +1,7 @@
 """The gateway: collects the OPTIMADE databases to serve, then builds one
 FastAPI app serving them plus the index meta-database that links to them.
 
-    gateway = OptimadeGateway(CONFIG)
+    gateway = OptimadeGateway(base_url="https://example.org", provider={...})
     gateway.register(calculations.SPEC)   # served at /calculations
     gateway.register(mofs.SPEC)           # served at /mofs
     app = gateway.build()                 # the ASGI app; index at /index
@@ -10,27 +10,31 @@ FastAPI app serving them plus the index meta-database that links to them.
 match what is mounted.
 """
 
+from typing import Any
+
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
+from optimade.models import LinksResource, Provider
 from optimade.server.routers import index_info
+from pydantic import AnyHttpUrl
 
 from gateway.apps import (
-    INDEX_PATH,
     OptimadeAppSpec,
     build_optimade_app,
     create_database_app,
-    index_base_url,
     link_entry,
-    root_link,
 )
 from gateway.config import IndexConfig, ServerConfig
 from gateway.routers import links
 
-__all__ = ("OptimadeGateway",)
+__all__ = ("INDEX_PATH", "OptimadeGateway")
+
+INDEX_PATH = "index"
+"""Where the gateway mounts the index meta-database; no database may use it."""
 
 
 class OptimadeGateway:
-    """The databases the gateway serves, and the config they share.
+    """The databases the gateway serves, and the settings they share.
 
     `register` the databases, then `build` the FastAPI app: it mounts each
     database at ``/{spec.name}`` and the index meta-database linking to them at
@@ -38,8 +42,29 @@ class OptimadeGateway:
     each mounted app has its own.
     """
 
-    def __init__(self, config: ServerConfig) -> None:
-        self.config = config
+    def __init__(
+        self,
+        *,
+        provider: Provider | dict[str, Any],
+        base_url: str | None = None,
+        nomad_api_url: str = "http://localhost:8000/api/v1",
+        nomad_api_token: str | None = None,
+        debug: bool = False,
+    ) -> None:
+        self.provider = Provider.model_validate(provider)
+        """The index's provider; each database's spec overrides some of its
+        fields."""
+        self.base_url = base_url.rstrip("/") if base_url else None
+        """Public URL the gateway is served at; each database is at
+        ``{base_url}/{name}`` and the index at ``{base_url}/index``."""
+        self.nomad_api_url = nomad_api_url
+        """Base URL of the NOMAD API queried for entries. NOMAD's default
+        ``api_base_path`` is ``/nomad-oasis``, so a local instance is usually
+        at e.g. ``http://localhost:8000/nomad-oasis/api/v1``."""
+        self.nomad_api_token = nomad_api_token
+        """Optional bearer token for the NOMAD API."""
+        self.debug = debug
+        """Add tracebacks to error responses."""
         self.specs: list[OptimadeAppSpec] = []
         """The registered databases, in registration order."""
 
@@ -66,28 +91,75 @@ class OptimadeGateway:
 
         app.mount(f"/{INDEX_PATH}", self._create_index())
         for spec in self.specs:
-            app.mount(f"/{spec.name}", create_database_app(spec, self.config))
+            app.mount(
+                f"/{spec.name}",
+                create_database_app(
+                    spec,
+                    self._database_config(spec),
+                    links=[self._root_link()] if self.base_url else [],
+                ),
+            )
         return app
+
+    def _url(self, path: str) -> str | None:
+        """The public URL of `path` under the gateway; `None` without a
+        ``base_url``."""
+        return f"{self.base_url}/{path}" if self.base_url else None
+
+    def _database_provider(self, spec: OptimadeAppSpec) -> Provider:
+        """The gateway's provider with `spec`'s fields applied over it."""
+        return Provider(
+            **{**self.provider.model_dump(exclude_unset=True), **spec.provider}
+        )
+
+    def _database_config(self, spec: OptimadeAppSpec) -> ServerConfig:
+        """What optimade reads for the database `spec`."""
+        return ServerConfig(
+            base_url=self._url(spec.name),
+            index_base_url=self._url(INDEX_PATH),
+            provider=self._database_provider(spec),
+            debug=self.debug,
+            nomad_api_url=self.nomad_api_url,
+            nomad_api_token=self.nomad_api_token,
+            page_limit=spec.page_limit,
+            page_limit_max=spec.page_limit_max,
+            license=AnyHttpUrl(spec.license) if spec.license else None,
+            aliases={"structures": dict(spec.aliases)},
+            length_aliases={"structures": dict(spec.length_aliases)},
+            provider_fields={"structures": list(spec.provider_fields)},
+        )
+
+    def _root_link(self) -> LinksResource:
+        """The ``root`` link to the index, named after the gateway's provider."""
+        return link_entry(
+            id=INDEX_PATH,
+            name=self.provider.name,
+            description="Index meta-database of the NOMAD OPTIMADE gateway",
+            base_url=self._url(INDEX_PATH),
+            homepage=self.provider.homepage,
+            link_type="root",
+        )
 
     def _create_index(self) -> FastAPI:
         """The index meta-database, linking to one child database per
         registered spec; the first is the default database."""
         config = IndexConfig(
-            **{
-                **dict(self.config),
-                # Mounted at ``/index``, so that is its base URL too.
-                "base_url": index_base_url(self.config),
-                "index_base_url": index_base_url(self.config),
-                "default_db": self.specs[0].name,
-            }
+            # Mounted at ``/index``, so that is its base URL too.
+            base_url=self._url(INDEX_PATH),
+            index_base_url=self._url(INDEX_PATH),
+            provider=self.provider,
+            debug=self.debug,
+            nomad_api_url=self.nomad_api_url,
+            nomad_api_token=self.nomad_api_token,
+            default_db=self.specs[0].name,
         )
-        index_links = [root_link(config.index_base_url, config.provider)] + [
+        index_links = [self._root_link()] + [
             link_entry(
                 id=spec.name,
                 name=spec.title,
                 description=spec.description,
-                base_url=spec.base_url(self.config),
-                homepage=spec.config(self.config).provider.homepage,
+                base_url=self._url(spec.name),
+                homepage=self._database_provider(spec).homepage,
                 link_type="child",
             )
             for spec in self.specs
