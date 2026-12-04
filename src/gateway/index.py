@@ -41,7 +41,6 @@ def create_index(
     # the config and the fixed links.
     app.state.config = config
     app.state.links = links
-    app.state.landing_endpoints = ["links"]
 
     for exception, handler in OPTIMADE_EXCEPTIONS:
         app.add_exception_handler(exception, handler)

@@ -136,8 +136,6 @@ def create_database_app(
     for exception, handler in OPTIMADE_EXCEPTIONS:
         app.add_exception_handler(exception, handler)
 
-    app.state.landing_endpoints = ["links", "references", "structures"]
-
     # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
     app.include_router(landing.router)
     app.include_router(versions.router)
