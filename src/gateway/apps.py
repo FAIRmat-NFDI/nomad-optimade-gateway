@@ -138,8 +138,8 @@ def create_database_app(
         description=f"{spec.description}\n\nThis specification is generated using "
         f"[`optimade-python-tools`]({optimade_tools}) v{optimade.__version__}.",
         version=optimade.__api_version__,
-        docs_url=f"{VERSIONED}/extensions/docs",
-        openapi_url=f"{VERSIONED}/extensions/openapi.json",
+        docs_url=f"/docs",
+        openapi_url=f"/openapi.json",
         default_response_class=JSONAPIResponse,
         separate_input_output_schemas=False,
     )
