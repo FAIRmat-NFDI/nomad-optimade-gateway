@@ -17,21 +17,15 @@ from fastapi.responses import RedirectResponse
 from optimade import __api_version__
 from optimade.models import Implementation, LinksResource, Provider
 from optimade.models.links import LinksResourceAttributes
-from optimade.server.routers import index_info
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
 from gateway import __version__
-from gateway.apps import (
-    OptimadeAppSpec,
-    build_optimade_app,
-    create_database_app,
-)
-from gateway.routers import links
+from gateway.apps import OptimadeAppSpec, create_database_app
+from gateway.index import create_index
 
 __all__ = (
     "IMPLEMENTATION",
     "INDEX_PATH",
-    "IndexConfig",
     "OptimadeGateway",
     "ServerConfig",
 )
@@ -82,7 +76,8 @@ class ServerConfig(BaseModel):
 
     # Fixed: read by optimade, never changed by the gateway.
 
-    is_index: ClassVar[bool] = False
+    is_index: bool = False
+
     implementation: ClassVar[Implementation] = IMPLEMENTATION
     schema_url: ClassVar[str] = (
         f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade.json"
@@ -92,13 +87,6 @@ class ServerConfig(BaseModel):
     )
     validate_api_response: ClassVar[bool] = True
     request_delay: ClassVar[float | None] = None
-    custom_landing_page: ClassVar[str | None] = None
-
-
-class IndexConfig(ServerConfig):
-    """The index meta-database's config: a `ServerConfig` that is the index."""
-
-    is_index: ClassVar[bool] = True
 
 
 class OptimadeGateway:
@@ -168,6 +156,9 @@ class OptimadeGateway:
             # Relative, so it stays correct behind a proxy that adds a path prefix.
             return RedirectResponse(f"{INDEX_PATH}/")
 
+
+
+
         app.mount(f"/{INDEX_PATH}", self._create_index())
         for spec in self.specs:
             app.mount(
@@ -175,7 +166,7 @@ class OptimadeGateway:
                 create_database_app(
                     spec,
                     self._database_config(spec),
-                    links=[self._root_link()],
+                    links=[self.root_link],
                 ),
             )
         return app
@@ -207,7 +198,8 @@ class OptimadeGateway:
             provider_fields={"structures": list(spec.provider_fields)},
         )
 
-    def _root_link(self) -> LinksResource:
+    @property
+    def root_link(self) -> LinksResource:
         """The ``root`` link to the index, named after the gateway's provider."""
         return LinksResource(
             id=INDEX_PATH,
@@ -224,7 +216,8 @@ class OptimadeGateway:
     def _create_index(self) -> FastAPI:
         """The index meta-database, linking to one child database per
         registered spec; the first is the default database."""
-        config = IndexConfig(
+        config = ServerConfig(
+            is_index=True,
             # Mounted at ``/index``, so that is its base URL too.
             base_url=self._url(INDEX_PATH),
             index_base_url=self._url(INDEX_PATH),
@@ -234,7 +227,7 @@ class OptimadeGateway:
             nomad_api_token=self.nomad_api_token,
             default_db=self.specs[0].name,
         )
-        index_links = [self._root_link()] + [
+        index_links = [self.root_link] + [
             LinksResource(
                 id=spec.name,
                 type="links",
@@ -248,17 +241,6 @@ class OptimadeGateway:
             )
             for spec in self.specs
         ]
-        return build_optimade_app(
-            config,
-            title="OPTIMADE API - index meta-database",
-            description="Index meta-database of the NOMAD OPTIMADE gateway, "
-            "linking to the OPTIMADE databases it serves: "
-            + ", ".join(f"`{spec.name}`" for spec in self.specs)
-            + ".",
-            # No entry collections: the links are fixed by the registered
-            # databases and served by the static links router.
-            entry_collections={},
-            links=index_links,
-            routers=[index_info.router, links.router],
-            landing_endpoints=["links"],
+        return create_index(
+            config, index_links, databases=[spec.name for spec in self.specs]
         )

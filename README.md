@@ -40,9 +40,10 @@ src/gateway/            the installable package
   gateway.py            OptimadeGateway: collects the databases, then builds
                         the app serving them and the index linking to them;
                         ServerConfig, what optimade reads per mounted app
-  apps.py               OptimadeAppSpec and the app factories
-  routers/              /info (only the served entry types), static /links and
-                        /references
+  apps.py               OptimadeAppSpec and the database app factory
+  index.py              the index meta-database app
+  routers/              landing page, /info (only the served entry types),
+                        static /links and /references
   utils/
     filtertransformers.py
                         OPTIMADE filter -> NOMAD query
