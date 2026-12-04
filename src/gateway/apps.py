@@ -16,7 +16,7 @@ declaratively in an `OptimadeAppSpec`:
 
 The routers read everything they need from ``request.app.state``, so each
 separate FastAPI app (built by `create_database_app` for a database and
-`gateway.index.create_index` for the index) carries its own ``state.config``, ``state.links`` and
+`OptimadeGateway._create_index` for the index) carries its own ``state.config``, ``state.links`` and
 ``state.entry_collections``; ``gateway.gateway`` mounts them together. Only
 ``structures`` is a real collection, backed by NOMAD (optimade's router, full
 query support). ``links`` (fixed at start-up) and ``references`` (always empty)

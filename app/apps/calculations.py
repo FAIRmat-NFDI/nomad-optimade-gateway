@@ -28,6 +28,7 @@ SPEC = OptimadeAppSpec(
         "name": "NOMAD calculations",
         "description": "Calculations in the NOMAD Repository and Archive, "
         "entries with a simulation program name.",
+        "homepage": "https://nomad-lab.eu/apps/calculations",
     },
     page_limit=10,
     page_limit_max=10000,

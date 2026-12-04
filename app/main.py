@@ -10,7 +10,7 @@ them::
 
     /calculations/... NOMAD calculations         (docs: /calculations/v1/extensions/docs)
     /mofs/...         metal-organic frameworks   (docs: /mofs/v1/extensions/docs)
-    /index/...        index meta-database        (docs: /index/v1/extensions/docs)
+    /...              index meta-database
 
 To add a database: create ``app/apps/<name>.py`` with a ``SPEC`` and register it
 below.

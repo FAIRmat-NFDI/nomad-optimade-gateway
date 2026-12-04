@@ -22,7 +22,7 @@ registered with the gateway in `app/main.py`; the index links to all of them:
 | ----------------- | --------------------------------------------- |
 | `/calculations/`  | NOMAD entries with a simulation program name  |
 | `/mofs/`          | metal-organic frameworks                      |
-| `/index/`         | index meta-database linking to the above      |
+| `/`               | index meta-database linking to the above      |
 
 Each app serves `/v1/info`, `/v1/links` and its entry endpoints, with API
 docs at `<path>/v1/extensions/docs`.
@@ -41,7 +41,6 @@ src/gateway/            the installable package
                         the app serving them and the index linking to them;
                         ServerConfig, what optimade reads per mounted app
   apps.py               OptimadeAppSpec and the database app factory
-  index.py              the index meta-database app
   routers/              landing page, /info (only the served entry types),
                         static /links and /references
   utils/

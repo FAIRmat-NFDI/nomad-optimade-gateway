@@ -20,6 +20,7 @@ SPEC = OptimadeAppSpec(
         "name": "NOMAD Metal-Organic Frameworks",
         "description": "Metal-Organic Frameworks in the NOMAD Repository and "
         "Archive, entries with a topology labelled MOF.",
+        "homepage": "https://nomad-lab.eu/apps/mofs",
     },
     page_limit=10,
     page_limit_max=10000,

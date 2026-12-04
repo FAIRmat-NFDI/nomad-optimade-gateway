@@ -4,7 +4,7 @@ FastAPI app serving them plus the index meta-database that links to them.
     gateway = OptimadeGateway(base_url="https://example.org", provider={...})
     gateway.register(calculations.SPEC)   # served at /calculations
     gateway.register(mofs.SPEC)           # served at /mofs
-    app = gateway.build()                 # the ASGI app; index at /index
+    app = gateway.build()                 # the ASGI app: the index, at /
 
 `build` sees every registered database at once, so the index's links always
 match what is mounted.
@@ -13,24 +13,25 @@ match what is mounted.
 from typing import Any, ClassVar
 
 from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
 from optimade import __api_version__
 from optimade.models import Implementation, LinksResource, Provider
 from optimade.models.links import LinksResourceAttributes
+from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
+from optimade.server.routers import index_info, versions
+from optimade.server.routers.utils import JSONAPIResponse
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
 from gateway import __version__
-from gateway.apps import OptimadeAppSpec, create_database_app
-from gateway.index import create_index
+from gateway.apps import VERSIONED, OptimadeAppSpec, create_database_app
+from gateway.routers import landing
+from gateway.routers import links as links_router
 
 __all__ = (
     "IMPLEMENTATION",
-    "INDEX_PATH",
     "OptimadeGateway",
     "ServerConfig",
 )
 
-INDEX_PATH = "index"
 
 IMPLEMENTATION = Implementation(
     name="OPTIMADE Translation Service for NOMAD",
@@ -92,10 +93,9 @@ class ServerConfig(BaseModel):
 class OptimadeGateway:
     """The databases the gateway serves, and the settings they share.
 
-    `register` the databases, then `build` the FastAPI app: it mounts each
-    database at ``/{spec.name}`` and the index meta-database linking to them at
-    ``/index``; ``/`` redirects to the index. The app has no docs of its own:
-    each mounted app has its own.
+    `register` the databases, then `build` the FastAPI app: the index
+    meta-database, served at the root (``/``), with each database mounted in
+    it at ``/{spec.name}``.
     """
 
     def __init__(
@@ -113,8 +113,8 @@ class OptimadeGateway:
 
         # Validated (an http(s) URL), so a missing or malformed one fails here.
         self.base_url = str(AnyHttpUrl(base_url)).rstrip("/")
-        """Public URL the gateway is served at; each database is at
-        ``{base_url}/{name}`` and the index at ``{base_url}/index``. Every URL
+        """Public URL the gateway, and so its index, is served at; each
+        database is at ``{base_url}/{name}``. Every URL
         the gateway advertises (links, ``available_api_versions``) is built
         from it, so it must be the address clients use."""
 
@@ -136,7 +136,9 @@ class OptimadeGateway:
         """Serve the database `spec` at ``/{spec.name}`` and link it from the
         index. The first one registered is the index's default database."""
 
-        if spec.name == INDEX_PATH or spec.name in {s.name for s in self.specs}:
+        # The index, at the root, serves these paths itself.
+        reserved = {"info", "links", "versions", VERSIONED.strip("/")}
+        if spec.name in reserved or spec.name in {s.name for s in self.specs}:
             raise ValueError(f"A database cannot be named {spec.name!r}: taken.")
 
         self.specs.append(spec)
@@ -149,14 +151,8 @@ class OptimadeGateway:
 
         # Behind a proxy that strips a path prefix, run the server with
         # ``--root-path <prefix>``.
-        app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        app = self._create_index()
 
-        @app.get("/", include_in_schema=False)
-        def redirect_to_index() -> RedirectResponse:
-            # Relative, so it stays correct behind a proxy that adds a path prefix.
-            return RedirectResponse(f"{INDEX_PATH}/")
-
-        app.mount(f"/{INDEX_PATH}", self._create_index())
         for spec in self.specs:
             app.mount(
                 f"/{spec.name}",
@@ -168,10 +164,6 @@ class OptimadeGateway:
             )
         return app
 
-    def _url(self, path: str) -> str:
-        """The public URL of `path` under the gateway."""
-        return f"{self.base_url}/{path}"
-
     def _database_provider(self, spec: OptimadeAppSpec) -> Provider:
         """The gateway's provider with `spec`'s fields applied over it."""
         return Provider(
@@ -181,8 +173,8 @@ class OptimadeGateway:
     def _database_config(self, spec: OptimadeAppSpec) -> ServerConfig:
         """What optimade reads for the database `spec`."""
         return ServerConfig(
-            base_url=self._url(spec.name),
-            index_base_url=self._url(INDEX_PATH),
+            base_url=f"{self.base_url}/{spec.name}",
+            index_base_url=self.base_url,
             provider=self._database_provider(spec),
             debug=self.debug,
             nomad_api_url=self.nomad_api_url,
@@ -199,12 +191,12 @@ class OptimadeGateway:
     def root_link(self) -> LinksResource:
         """The ``root`` link to the index, named after the gateway's provider."""
         return LinksResource(
-            id=INDEX_PATH,
+            id="index",
             type="links",
             attributes=LinksResourceAttributes(
                 name=self.provider.name,
                 description="Index meta-database of the NOMAD OPTIMADE gateway",
-                base_url=self._url(INDEX_PATH),
+                base_url=self.base_url,
                 homepage=self.provider.homepage,
                 link_type="root",
             ),
@@ -215,9 +207,9 @@ class OptimadeGateway:
         registered spec; the first is the default database."""
         config = ServerConfig(
             is_index=True,
-            # Mounted at ``/index``, so that is its base URL too.
-            base_url=self._url(INDEX_PATH),
-            index_base_url=self._url(INDEX_PATH),
+            # Served at the root, so the gateway's base URL is its own.
+            base_url=self.base_url,
+            index_base_url=self.base_url,
             provider=self.provider,
             debug=self.debug,
             nomad_api_url=self.nomad_api_url,
@@ -231,13 +223,38 @@ class OptimadeGateway:
                 attributes=LinksResourceAttributes(
                     name=spec.title,
                     description=spec.description,
-                    base_url=self._url(spec.name),
+                    base_url=f"{self.base_url}/{spec.name}",
                     homepage=self._database_provider(spec).homepage,
                     link_type="child",
                 ),
             )
             for spec in self.specs
         ]
-        return create_index(
-            config, index_links, databases=[spec.name for spec in self.specs]
+        app = FastAPI(
+            docs_url=None,
+            redoc_url=None,
+            openapi_url=None,
+            default_response_class=JSONAPIResponse,
         )
+
+        # Everything the routers (and exception handlers) read from
+        # ``request.app.state``. No entry collections: every response is built
+        # from the config and the fixed links.
+        app.state.config = config
+        app.state.links = index_links
+
+        for exception, handler in OPTIMADE_EXCEPTIONS:
+            app.add_exception_handler(exception, handler)
+
+        # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
+        app.include_router(landing.router)
+        app.include_router(versions.router)
+        app.include_router(index_info.router)
+        app.include_router(links_router.router)
+
+        app.include_router(index_info.router, prefix=VERSIONED, include_in_schema=False)
+        app.include_router(
+            links_router.router, prefix=VERSIONED, include_in_schema=False
+        )
+
+        return app
