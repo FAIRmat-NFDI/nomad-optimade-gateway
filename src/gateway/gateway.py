@@ -156,9 +156,6 @@ class OptimadeGateway:
             # Relative, so it stays correct behind a proxy that adds a path prefix.
             return RedirectResponse(f"{INDEX_PATH}/")
 
-
-
-
         app.mount(f"/{INDEX_PATH}", self._create_index())
         for spec in self.specs:
             app.mount(

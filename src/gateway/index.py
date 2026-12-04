@@ -7,11 +7,9 @@ collections.
 
 from typing import TYPE_CHECKING
 
-import optimade
 from fastapi import FastAPI
 from optimade.models import LinksResource
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
-from optimade.server.mappers.entries import BaseResourceMapper
 from optimade.server.routers import index_info, versions
 from optimade.server.routers.utils import JSONAPIResponse
 
@@ -32,36 +30,29 @@ def create_index(
     and the `links` its ``/links`` serves (``root`` plus one ``child`` per
     database); `databases` names them in its description."""
     app = FastAPI(
-        title="OPTIMADE API - index meta-database",
-        description="Index meta-database of the NOMAD OPTIMADE gateway, "
-        "linking to the OPTIMADE databases it serves: "
-        + ", ".join(f"`{name}`" for name in databases)
-        + ".",
-        version=optimade.__api_version__,
-        docs_url=f"{VERSIONED}/extensions/docs",
-        openapi_url=f"{VERSIONED}/extensions/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
         default_response_class=JSONAPIResponse,
-        separate_input_output_schemas=False,
     )
 
-    # Everything the routers read from ``request.app.state``. No entry
-    # collections: the links are fixed by the registered databases and served
-    # by the static links router.
+    # Everything the routers (and exception handlers) read from
+    # ``request.app.state``. No entry collections: every response is built from
+    # the config and the fixed links.
     app.state.config = config
     app.state.links = links
-    app.state.entry_collections = {}
-    app.state.base_resource_mapper = BaseResourceMapper(config)
+    app.state.landing_endpoints = ["links"]
 
     for exception, handler in OPTIMADE_EXCEPTIONS:
         app.add_exception_handler(exception, handler)
-
-    app.state.landing_endpoints = ["links"]
 
     # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
     app.include_router(landing.router)
     app.include_router(versions.router)
     app.include_router(index_info.router)
     app.include_router(links_router.router)
+
     app.include_router(index_info.router, prefix=VERSIONED, include_in_schema=False)
     app.include_router(links_router.router, prefix=VERSIONED, include_in_schema=False)
+
     return app
