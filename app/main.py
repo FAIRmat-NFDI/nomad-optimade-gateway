@@ -16,6 +16,8 @@ To add a database: create ``app/apps/<name>.py`` with a ``SPEC`` and register it
 below.
 """
 
+from optimade.models import Provider
+
 from app.apps import calculations, mofs
 from gateway.gateway import OptimadeGateway
 
@@ -24,13 +26,13 @@ gateway = OptimadeGateway(
     nomad_api_url="https://nomad-lab.eu/backend/api/v1",
     base_url="http://localhost:5000",
     # The index's provider; each database's SPEC overrides some of its fields.
-    provider={
-        "prefix": "nomad",
-        "name": "Index meta-database of the NOMAD OPTIMADE gateway",
-        "description": "NOMAD (Novel Materials Discovery) Laboratory data "
+    provider=Provider(
+        prefix="nomad",
+        name="Index meta-database of the NOMAD OPTIMADE gateway",
+        description="NOMAD (Novel Materials Discovery) Laboratory data "
         "repository for computational materials science",
-        "homepage": "https://nomad-lab.eu",
-    },
+        homepage="https://nomad-lab.eu",
+    ),
 )
 gateway.register(calculations.SPEC)  # the first is the index's default database
 gateway.register(mofs.SPEC)

@@ -1,7 +1,7 @@
 """The gateway: collects the OPTIMADE databases to serve, then builds one
 FastAPI app serving them plus the index meta-database that links to them.
 
-    gateway = OptimadeGateway(base_url="https://example.org", provider={...})
+    gateway = OptimadeGateway(base_url="https://example.org", provider=Provider(...))
     gateway.register(calculations.SPEC)   # served at /calculations
     gateway.register(mofs.SPEC)           # served at /mofs
     app = gateway.build()                 # the ASGI app: the index, at /
@@ -10,13 +10,13 @@ FastAPI app serving them plus the index meta-database that links to them.
 match what is mounted.
 """
 
+import re
 from dataclasses import dataclass, field
 
 from fastapi import FastAPI
 from optimade import __api_version__
 from optimade.models import LinksResource, Provider
 from optimade.models.links import LinksResourceAttributes
-from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
 from optimade.server.routers import versions
 from optimade.server.routers.utils import JSONAPIResponse
 from pydantic import AnyHttpUrl
@@ -27,12 +27,20 @@ from gateway.apps import (
     OptimadeAppSpec,
     create_database_app,
     database_config,
-    database_provider,
 )
+from gateway.exception_handlers import create_exception_handlers
 from gateway.routers import index_info, landing_index
 from gateway.routers import links as links_router
 
 __all__ = ("OptimadeGateway",)
+
+RESERVED_NAMES = frozenset(
+    {"info", "links", "versions", "docs", "openapi.json", VERSIONED.strip("/")}
+)
+"""Paths the index, at the root, serves itself: no database may be named so."""
+
+NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]*")
+"""A database name: a single, lowercase URL path segment."""
 
 
 @dataclass(kw_only=True)
@@ -45,8 +53,8 @@ class OptimadeGateway:
     """
 
     provider: Provider
-    """The index's provider (a `Provider` or a dict of its fields); each
-    database's spec overrides some of its fields."""
+    """The index's provider; each database's spec overrides some of its
+    fields."""
 
     base_url: str
     """Public URL the gateway, and so its index, is served at; each database is
@@ -69,8 +77,8 @@ class OptimadeGateway:
     """The registered databases, in registration order (see `register`)."""
 
     def __post_init__(self) -> None:
-        # Validated here, so a malformed provider or URL fails at start-up.
-        self.provider = Provider.model_validate(self.provider)
+        # An http(s) URL, without a trailing slash, so ``{base_url}/{name}``
+        # needs no further care.
         self.base_url = str(AnyHttpUrl(self.base_url)).rstrip("/")
 
     @property
@@ -82,16 +90,12 @@ class OptimadeGateway:
         """Serve the database `spec` at ``/{spec.name}`` and link it from the
         index. The first one registered is the index's default database."""
 
-        # The index, at the root, serves these paths itself.
-        reserved = {
-            "info",
-            "links",
-            "versions",
-            "docs",
-            "openapi.json",
-            VERSIONED.strip("/"),
-        }
-        if spec.name in reserved or spec.name in {s.name for s in self.specs}:
+        if not NAME_PATTERN.fullmatch(spec.name):
+            raise ValueError(
+                f"A database name must be lowercase letters, digits, '_' or '-' "
+                f"(it is a URL path segment), not {spec.name!r}."
+            )
+        if spec.name in RESERVED_NAMES or spec.name in {s.name for s in self.specs}:
             raise ValueError(f"A database cannot be named {spec.name!r}: taken.")
 
         self.specs.append(spec)
@@ -104,29 +108,26 @@ class OptimadeGateway:
 
         # Behind a proxy that strips a path prefix, run the server with
         # ``--root-path <prefix>``.
-
         app = FastAPI(
             title=self.provider.name,
             description=self.provider.description,
             version=__api_version__,
-            # The docs page needs the OpenAPI schema it is built from.
             docs_url=None,
             redoc_url=None,
             openapi_url="/openapi.json",
             default_response_class=JSONAPIResponse,
         )
 
-        for exception, handler in OPTIMADE_EXCEPTIONS:
-            app.add_exception_handler(exception, handler)
-
-        # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
-        landing = landing_index.create_router(
+        # The index has no ``app.state``: its error responses get their
+        # ``meta`` from these arguments too.
+        for exception, handler in create_exception_handlers(
             provider=self.provider,
             implementation=IMPLEMENTATION,
-            base_url=self.base_url,
-            index_base_url=self.base_url,
-            endpoints=["links", "info"],
-        )
+            schema=self.index_schema_url,
+            debug=self.debug,
+        ):
+            app.add_exception_handler(exception, handler)
+
         info = index_info.create_router(
             base_url=self.base_url,
             default_db=self.specs[0].name,
@@ -140,13 +141,22 @@ class OptimadeGateway:
             implementation=IMPLEMENTATION,
             schema=self.index_schema_url,
         )
-        app.include_router(landing)
-        app.include_router(info)
-        app.include_router(links)
-        app.include_router(versions.router)
+        endpoints = {"links": links, "info": info}
 
-        app.include_router(info, prefix=VERSIONED, include_in_schema=False)
-        app.include_router(links, prefix=VERSIONED, include_in_schema=False)
+        app.include_router(
+            landing_index.create_router(
+                provider=self.provider,
+                implementation=IMPLEMENTATION,
+                base_url=self.base_url,
+                index_base_url=self.base_url,
+                endpoints=list(endpoints),
+            )
+        )
+        app.include_router(versions.router)
+        # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
+        for router in endpoints.values():
+            app.include_router(router)
+            app.include_router(router, prefix=VERSIONED, include_in_schema=False)
 
         for spec in self.specs:
             app.mount(
@@ -193,7 +203,8 @@ class OptimadeGateway:
                     name=spec.title,
                     description=spec.description,
                     base_url=f"{self.base_url}/{spec.name}",
-                    homepage=database_provider(spec, self.provider).homepage,
+                    # The database's own homepage, if its spec sets one.
+                    homepage=spec.provider.get("homepage", self.provider.homepage),
                     link_type="child",
                 ),
             )
