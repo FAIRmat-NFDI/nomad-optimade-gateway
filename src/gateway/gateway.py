@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from optimade import __api_version__
 from optimade.models import Implementation, LinksResource, Provider
+from optimade.models.links import LinksResourceAttributes
 from optimade.server.routers import index_info
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
@@ -24,7 +25,6 @@ from gateway.apps import (
     OptimadeAppSpec,
     build_optimade_app,
     create_database_app,
-    link_entry,
 )
 from gateway.routers import links
 
@@ -47,9 +47,9 @@ class ServerConfig(BaseModel):
 
     # Set by the gateway for each mounted app.
 
-    base_url: str | None
+    base_url: str
     """This app's public URL."""
-    index_base_url: str | None
+    index_base_url: str
     """The index's public URL."""
     provider: Provider
     debug: bool
@@ -98,7 +98,7 @@ class OptimadeGateway:
         self,
         *,
         provider: Provider | dict[str, Any],
-        base_url: str = "http://localhost:5000/",
+        base_url: str,
         nomad_api_url: str = "http://localhost:8000/api/v1",
         nomad_api_token: str | None = None,
         debug: bool = False,
@@ -107,9 +107,12 @@ class OptimadeGateway:
         """The index's provider; each database's spec overrides some of its
         fields."""
 
-        self.base_url = base_url.rstrip("/") if base_url else None
+        # Validated (an http(s) URL), so a missing or malformed one fails here.
+        self.base_url = str(AnyHttpUrl(base_url)).rstrip("/")
         """Public URL the gateway is served at; each database is at
-        ``{base_url}/{name}`` and the index at ``{base_url}/index``."""
+        ``{base_url}/{name}`` and the index at ``{base_url}/index``. Every URL
+        the gateway advertises (links, ``available_api_versions``) is built
+        from it, so it must be the address clients use."""
 
         self.nomad_api_url = nomad_api_url
         """Base URL of the NOMAD API queried for entries. NOMAD's default
@@ -156,15 +159,14 @@ class OptimadeGateway:
                 create_database_app(
                     spec,
                     self._database_config(spec),
-                    links=[self._root_link()] if self.base_url else [],
+                    links=[self._root_link()],
                 ),
             )
         return app
 
-    def _url(self, path: str) -> str | None:
-        """The public URL of `path` under the gateway; `None` without a
-        ``base_url``."""
-        return f"{self.base_url}/{path}" if self.base_url else None
+    def _url(self, path: str) -> str:
+        """The public URL of `path` under the gateway."""
+        return f"{self.base_url}/{path}"
 
     def _database_provider(self, spec: OptimadeAppSpec) -> Provider:
         """The gateway's provider with `spec`'s fields applied over it."""
@@ -191,13 +193,16 @@ class OptimadeGateway:
 
     def _root_link(self) -> LinksResource:
         """The ``root`` link to the index, named after the gateway's provider."""
-        return link_entry(
+        return LinksResource(
             id=INDEX_PATH,
-            name=self.provider.name,
-            description="Index meta-database of the NOMAD OPTIMADE gateway",
-            base_url=self._url(INDEX_PATH),
-            homepage=self.provider.homepage,
-            link_type="root",
+            type="links",
+            attributes=LinksResourceAttributes(
+                name=self.provider.name,
+                description="Index meta-database of the NOMAD OPTIMADE gateway",
+                base_url=self._url(INDEX_PATH),
+                homepage=self.provider.homepage,
+                link_type="root",
+            ),
         )
 
     def _create_index(self) -> FastAPI:
@@ -214,13 +219,16 @@ class OptimadeGateway:
             default_db=self.specs[0].name,
         )
         index_links = [self._root_link()] + [
-            link_entry(
+            LinksResource(
                 id=spec.name,
-                name=spec.title,
-                description=spec.description,
-                base_url=self._url(spec.name),
-                homepage=self._database_provider(spec).homepage,
-                link_type="child",
+                type="links",
+                attributes=LinksResourceAttributes(
+                    name=spec.title,
+                    description=spec.description,
+                    base_url=self._url(spec.name),
+                    homepage=self._database_provider(spec).homepage,
+                    link_type="child",
+                ),
             )
             for spec in self.specs
         ]

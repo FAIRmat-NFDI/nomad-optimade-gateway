@@ -30,7 +30,6 @@ import optimade
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from optimade.models import LinksResource, StructureResource
-from optimade.models.links import LinksResourceAttributes
 from optimade.server.entry_collections import EntryCollection
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
 from optimade.server.mappers import StructureMapper
@@ -50,7 +49,6 @@ __all__ = (
     "OptimadeAppSpec",
     "build_optimade_app",
     "create_database_app",
-    "link_entry",
 )
 
 
@@ -144,23 +142,6 @@ def build_optimade_app(
             router, prefix=BASE_URL_PREFIXES["major"], include_in_schema=False
         )
     return app
-
-
-def link_entry(
-    id: str, name: str, description: str, base_url: str | None, homepage, link_type: str
-) -> LinksResource:
-    """A links entry, as the static ``/links`` serves it."""
-    return LinksResource(
-        id=id,
-        type="links",
-        attributes=LinksResourceAttributes(
-            name=name,
-            description=description,
-            base_url=base_url,
-            homepage=str(homepage) if homepage else None,
-            link_type=link_type,
-        ),
-    )
 
 
 def create_database_app(
