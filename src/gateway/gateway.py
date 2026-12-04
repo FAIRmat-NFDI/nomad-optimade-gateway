@@ -20,7 +20,7 @@ from optimade.models.links import LinksResourceAttributes
 from optimade.server.routers import index_info
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
-from gateway import IMPLEMENTATION
+from gateway import __version__
 from gateway.apps import (
     OptimadeAppSpec,
     build_optimade_app,
@@ -28,10 +28,26 @@ from gateway.apps import (
 )
 from gateway.routers import links
 
-__all__ = ("INDEX_PATH", "IndexConfig", "OptimadeGateway", "ServerConfig")
+__all__ = (
+    "IMPLEMENTATION",
+    "INDEX_PATH",
+    "IndexConfig",
+    "OptimadeGateway",
+    "ServerConfig",
+)
 
 INDEX_PATH = "index"
-"""Where the gateway mounts the index meta-database; no database may use it."""
+
+IMPLEMENTATION = Implementation(
+    name="OPTIMADE Translation Service for NOMAD",
+    version=__version__,
+    source_url="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway",
+    issue_tracker="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway/issues",
+    homepage="https://nomad-lab.eu",
+    maintainer={"email": "support@nomad-lab.eu"},
+)
+"""This OPTIMADE implementation, reported by the index and every database (a
+fixed `ServerConfig` attribute, not a setting)."""
 
 
 # What optimade (routers, mappers, entry collections, exception handlers) and
