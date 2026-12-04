@@ -8,6 +8,7 @@ response reports as arguments instead of reading ``request.app.state.config``.
 
 import traceback
 from collections.abc import Callable
+from typing import Any
 
 from fastapi import Request
 from fastapi.encoders import jsonable_encoder
@@ -29,7 +30,8 @@ from gateway.routers.meta import response_meta
 
 __all__ = ("create_exception_handlers",)
 
-Handler = Callable[[Request, Exception], JSONAPIResponse]
+# Each handler takes its own exception type, so the pairs are typed loosely.
+Handler = Callable[..., JSONAPIResponse]
 
 
 def create_exception_handlers(
@@ -56,7 +58,7 @@ def create_exception_handlers(
         if errors is None:
             errors = [OptimadeError(detail=detail, status=status_code, title=title)]
 
-        extra = {}
+        extra: dict[str, Any] = {}
         if debug:
             tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
             get_logger().error("Traceback:\n%s", tb)

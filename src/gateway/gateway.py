@@ -21,13 +21,8 @@ from optimade.server.routers import versions
 from optimade.server.routers.utils import JSONAPIResponse
 from pydantic import AnyHttpUrl
 
-from gateway.apps import (
-    IMPLEMENTATION,
-    VERSIONED,
-    OptimadeAppSpec,
-    create_database_app,
-    database_config,
-)
+from gateway import IMPLEMENTATION, VERSIONED
+from gateway.apps import OptimadeAppSpec, create_database_app, database_provider
 from gateway.exception_handlers import create_exception_handlers
 from gateway.routers import index_info, landing_index
 from gateway.routers import links as links_router
@@ -163,14 +158,12 @@ class OptimadeGateway:
                 f"/{spec.name}",
                 create_database_app(
                     spec,
-                    database_config(
-                        spec,
-                        base_url=self.base_url,
-                        provider=self.provider,
-                        debug=self.debug,
-                        nomad_api_url=self.nomad_api_url,
-                        nomad_api_token=self.nomad_api_token,
-                    ),
+                    base_url=f"{self.base_url}/{spec.name}",
+                    index_base_url=self.base_url,
+                    provider=database_provider(spec, self.provider),
+                    debug=self.debug,
+                    nomad_api_url=self.nomad_api_url,
+                    nomad_api_token=self.nomad_api_token,
                     links=[self.root_link],
                 ),
             )

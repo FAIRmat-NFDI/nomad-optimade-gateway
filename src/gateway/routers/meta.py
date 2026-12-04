@@ -21,7 +21,7 @@ def response_meta(
     provider: Provider,
     implementation: Implementation,
     schema: str,
-    data_returned: int,
+    data_returned: int | None,
     data_available: int,
     more_data_available: bool = False,
     **extra: Any,
