@@ -16,14 +16,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
 
 # Then the application itself.
+COPY src src
 COPY app app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 
-COPY optimade_config.json /srv/optimade_config.json
-
 ENV PATH="/srv/.venv/bin:$PATH" \
-    OPTIMADE_CONFIG_FILE=/srv/optimade_config.json \
     OPTIMADE_LOG_DIR=/tmp
 
 RUN useradd --system --uid 1000 optimade

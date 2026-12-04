@@ -4,13 +4,12 @@ from typing import Any, Optional
 
 import requests
 from optimade.models import EntryResource
-from optimade.server.config import ServerConfig
 from optimade.server.entry_collections import EntryCollection, PaginationMechanism
 from optimade.server.logger import get_logger
 from optimade.server.mappers import BaseResourceMapper
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
 
-from app.utils.filtertransformers.nomad_graph import NomadGraphTransformer
+from gateway.utils.filtertransformers import NomadGraphTransformer
 
 _METER_TO_ANGSTROM = 1e10
 
@@ -42,7 +41,7 @@ _ARCHIVE_COMPUTED_FIELDS = {"elements_ratios"}
 
 
 class NomadGraphCollection(EntryCollection):
-    """Queries NOMAD's own Graph API (`POST {nomad_base_url}/graph/query`) instead of
+    """Queries NOMAD's own Graph API (`POST {nomad_api_url}/graph/query`) instead of
     a private Elasticsearch index.
 
     OPTIMADE filters are compiled locally into NOMAD's own native search criteria
@@ -58,11 +57,16 @@ class NomadGraphCollection(EntryCollection):
         name: str,
         resource_cls: type[EntryResource],
         resource_mapper: BaseResourceMapper,
-        config: ServerConfig,
+        config: Any,
+        nomad_api_url: str,
+        nomad_api_token: str | None = None,
         session: Optional["requests.Session"] = None,
         filter_locked: dict[str, Any] | None = None,
     ):
-        """`filter_locked`: NOMAD query criteria AND-ed with every request's
+        """`config`: what optimade's `EntryCollection` reads (provider prefix
+        and fields, page limits, ``validate_api_response``). `nomad_api_url`
+        (with an optional bearer `nomad_api_token`): the NOMAD API queried.
+        `filter_locked`: NOMAD query criteria AND-ed with every request's
         filter, restricting which NOMAD entries this collection exposes (e.g.
         only metal-organic frameworks).
         """
@@ -74,14 +78,15 @@ class NomadGraphCollection(EntryCollection):
         )
 
         self.config = config
+        self.nomad_api_url = nomad_api_url
         self.name = name
         self.filter_locked = filter_locked or {}
 
         self.session = session or requests.Session()
-        if config.nomad_api_token:
-            self.session.headers["Authorization"] = f"Bearer {config.nomad_api_token}"
+        if nomad_api_token:
+            self.session.headers["Authorization"] = f"Bearer {nomad_api_token}"
 
-        get_logger().info("Using: NOMAD Graph API backend at %s", config.nomad_base_url)
+        get_logger().info("Using: NOMAD Graph API backend at %s", nomad_api_url)
 
     def handle_query_params(
         self, params: EntryListingQueryParams | SingleEntryQueryParams
@@ -130,7 +135,7 @@ class NomadGraphCollection(EntryCollection):
         NOMAD instance, not assumed.
         """
         response = self.session.post(
-            f"{self.config.nomad_base_url}/graph/query",
+            f"{self.nomad_api_url}/graph/query",
             json={
                 "search": {
                     "m_request": {"query": metadata_query},
@@ -177,7 +182,7 @@ class NomadGraphCollection(EntryCollection):
         `structure_original` dict (empty when an entry has no such section).
         """
         response = self.session.post(
-            f"{self.config.nomad_base_url}/entries/archive/query",
+            f"{self.nomad_api_url}/entries/archive/query",
             json={
                 "owner": "public",
                 "query": {"entry_id:any": entry_ids},
