@@ -1,47 +1,35 @@
-"""``/``: the HTML landing page of an OPTIMADE app (a database or the index).
+"""``/``: the HTML landing page of an OPTIMADE database app.
 
-Adapted from optimade's ``optimade.server.routers.landing``. Reads the app's
-``state.config``; the endpoints it lists are the app's own routes (see
-`served_endpoints`), so they always match what is mounted.
+Adapted from optimade's ``optimade.server.routers.landing``. `create_router`
+takes everything the page shows as arguments, so the route reads nothing from
+the request or ``request.app.state``; the page is rendered once, when the
+router is created.
 """
 
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 from optimade import __api_version__
+from optimade.models import Implementation, Provider
+
+__all__ = ("create_router",)
 
 TEMPLATE = (Path(__file__).parent / "static" / "landing_page.html").read_text()
 """The page, with ``{{ name }}``, ``{% ENDPOINTS %}`` and ``{% INDEX_BASE_URL %}``
 placeholders."""
 
-router = APIRouter(redirect_slashes=True)
 
-
-def served_endpoints(app: FastAPI) -> list[str]:
-    """The endpoint names `app` serves, e.g. ``links`` or ``structures``, in
-    the order they were included and with ``info`` last.
-
-    Taken from the app's OpenAPI schema (FastAPI caches it), which lists every
-    documented route once, unversioned: routes with path parameters
-    (``/structures/{entry_id}``, ``/info/{entry}``) and ``/versions`` are left
-    out, as on optimade's own landing page.
-    """
-    names = [
-        path.removeprefix("/")
-        for path in app.openapi()["paths"]
-        if "{" not in path and path != "/versions"
-    ]
-    return [name for name in names if name != "info"] + ["info"] * ("info" in names)
-
-
-@router.get("/", response_class=HTMLResponse, include_in_schema=False)
-def landing(request: Request) -> HTMLResponse:
-    """Show the landing page when the base URL is accessed."""
-    config = request.app.state.config
-    provider = config.provider
-    implementation = config.implementation
-    versioned_url = f"{config.base_url.rstrip('/')}/v{__api_version__.split('.')[0]}/"
+def render(
+    *,
+    provider: Provider,
+    implementation: Implementation,
+    base_url: str,
+    index_base_url: str,
+    endpoints: list[str],
+) -> str:
+    """The landing page HTML, linking `endpoints` under ``{base_url}/vMAJOR/``."""
+    versioned_url = f"{base_url.rstrip('/')}/v{__api_version__.split('.')[0]}/"
 
     html = TEMPLATE
     for name, value in {
@@ -56,7 +44,6 @@ def landing(request: Request) -> HTMLResponse:
     }.items():
         html = html.replace(f"{{{{ {name} }}}}", value)
 
-    endpoints = served_endpoints(request.app)
     html = html.replace(
         "{% ENDPOINTS %}",
         "\n".join(
@@ -64,9 +51,36 @@ def landing(request: Request) -> HTMLResponse:
             for e in endpoints
         ),
     )
-    html = html.replace(
+    return html.replace(
         "{% INDEX_BASE_URL %}",
-        f'<h3>Index base URL:</h3>\n<p><a href="{config.index_base_url}">'
-        f"{config.index_base_url}</a></p>\n",
+        f'<h3>Index base URL:</h3>\n<p><a href="{index_base_url}">'
+        f"{index_base_url}</a></p>\n",
     )
-    return HTMLResponse(html)
+
+
+def create_router(
+    *,
+    provider: Provider,
+    implementation: Implementation,
+    base_url: str,
+    index_base_url: str,
+    endpoints: list[str],
+) -> APIRouter:
+    """A router serving, at ``/``, the landing page for these values (see
+    `render`)."""
+    html = render(
+        provider=provider,
+        implementation=implementation,
+        base_url=base_url,
+        index_base_url=index_base_url,
+        endpoints=endpoints,
+    )
+
+    router = APIRouter(redirect_slashes=True)
+
+    @router.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def landing() -> HTMLResponse:
+        """Show the landing page when the base URL is accessed."""
+        return HTMLResponse(html)
+
+    return router

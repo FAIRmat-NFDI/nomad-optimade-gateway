@@ -24,30 +24,91 @@ are static: the gateway's own routers serve them, without query parameters.
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import Any, ClassVar
 
 import optimade
 from fastapi import FastAPI
-from optimade.models import LinksResource, StructureResource
+from optimade import __api_version__
+from optimade.models import Implementation, LinksResource, Provider, StructureResource
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
 from optimade.server.mappers import StructureMapper
 from optimade.server.mappers.entries import BaseResourceMapper
 from optimade.server.routers import structures, versions
 from optimade.server.routers.utils import BASE_URL_PREFIXES, JSONAPIResponse
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
+from gateway import __version__
 from gateway.routers import info, landing, references
 from gateway.routers import links as links_router
 from gateway.utils.nomad_graph import NomadGraphCollection
 
-if TYPE_CHECKING:  # gateway.gateway imports this module
-    from gateway.gateway import ServerConfig
-
 VERSIONED = BASE_URL_PREFIXES["major"]
 """The mandatory versioned base URL prefix, ``/vMAJOR`` (e.g. ``/v1``)."""
 
+IMPLEMENTATION = Implementation(
+    name="OPTIMADE Translation Service for NOMAD",
+    version=__version__,
+    source_url="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway",
+    issue_tracker="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway/issues",
+    homepage="https://nomad-lab.eu",
+    maintainer={"email": "support@nomad-lab.eu"},
+)
+"""This OPTIMADE implementation, reported by the index and every database (a
+fixed `ServerConfig` attribute, not a setting)."""
+
+
+# What optimade (routers, mappers, entry collections, exception handlers) and
+# the NOMAD collection read from ``request.app.state.config``: the gateway
+# builds one per mounted app (each database, and the index).
+
+
+class ServerConfig(BaseModel):
+    """One mounted app's config: the gateway's settings (see `OptimadeGateway`)
+    plus, for a database, what its spec sets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Set by the gateway for each mounted app.
+
+    base_url: str
+    """This app's public URL."""
+    index_base_url: str
+    """The index's public URL."""
+    provider: Provider
+    debug: bool
+    nomad_api_url: str
+    nomad_api_token: str | None
+    page_limit: int = 20
+    page_limit_max: int = 500
+    license: AnyHttpUrl | None = None
+    default_db: str | None = None
+    """The index's default database."""
+    aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
+    length_aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
+    provider_fields: dict[str, list[str | dict[str, Any]]] = Field(default_factory=dict)
+
+    # Fixed: read by optimade, never changed by the gateway.
+
+    is_index: bool = False
+
+    implementation: ClassVar[Implementation] = IMPLEMENTATION
+    schema_url: ClassVar[str] = (
+        f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade.json"
+    )
+    index_schema_url: ClassVar[str] = (
+        f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade_index.json"
+    )
+    validate_api_response: ClassVar[bool] = True
+    request_delay: ClassVar[float | None] = None
+
+
 __all__ = (
+    "IMPLEMENTATION",
     "OptimadeAppSpec",
+    "ServerConfig",
     "create_database_app",
+    "database_config",
+    "database_provider",
 )
 
 
@@ -93,8 +154,41 @@ class OptimadeAppSpec:
     mapper_cls: type[StructureMapper] = StructureMapper
 
 
+def database_provider(spec: OptimadeAppSpec, provider: Provider) -> Provider:
+    """The gateway's `provider` with `spec`'s fields applied over it."""
+    return Provider(**{**provider.model_dump(exclude_unset=True), **spec.provider})
+
+
+def database_config(
+    spec: OptimadeAppSpec,
+    *,
+    base_url: str,
+    provider: Provider,
+    debug: bool,
+    nomad_api_url: str,
+    nomad_api_token: str | None,
+) -> ServerConfig:
+    """What optimade reads for the database `spec`, served at
+    ``{base_url}/{spec.name}`` by a gateway (and its index) at `base_url`, with
+    the gateway's `provider` and settings."""
+    return ServerConfig(
+        base_url=f"{base_url}/{spec.name}",
+        index_base_url=base_url,
+        provider=database_provider(spec, provider),
+        debug=debug,
+        nomad_api_url=nomad_api_url,
+        nomad_api_token=nomad_api_token,
+        page_limit=spec.page_limit,
+        page_limit_max=spec.page_limit_max,
+        license=AnyHttpUrl(spec.license) if spec.license else None,
+        aliases={"structures": dict(spec.aliases)},
+        length_aliases={"structures": dict(spec.length_aliases)},
+        provider_fields={"structures": list(spec.provider_fields)},
+    )
+
+
 def create_database_app(
-    spec: OptimadeAppSpec, config: "ServerConfig", links: list[LinksResource]
+    spec: OptimadeAppSpec, config: ServerConfig, links: list[LinksResource]
 ) -> FastAPI:
     """A regular OPTIMADE database app for `spec`, with the `config` the
     gateway built for it and the `links` its ``/links`` serves."""
@@ -115,7 +209,6 @@ def create_database_app(
 
     # Everything the routers read from ``request.app.state``.
     app.state.config = config
-    app.state.links = links
     app.state.entry_collections = {
         # NOMAD offers no OPTIMADE references: the static router serves none.
         # Listed only because optimade's `get_entries` (used for `structures`)
@@ -137,14 +230,28 @@ def create_database_app(
         app.add_exception_handler(exception, handler)
 
     # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
-    app.include_router(landing.router)
+    app.include_router(
+        landing.create_router(
+            provider=config.provider,
+            implementation=config.implementation,
+            base_url=config.base_url,
+            index_base_url=config.index_base_url,
+            endpoints=["links", "references", "structures", "info"],
+        )
+    )
+    links_routes = links_router.create_router(
+        links=links,
+        provider=config.provider,
+        implementation=config.implementation,
+        schema=config.schema_url,
+    )
     app.include_router(versions.router)
     app.include_router(info.router)
-    app.include_router(links_router.router)
+    app.include_router(links_routes)
     app.include_router(references.router)
     app.include_router(structures.router)
     app.include_router(info.router, prefix=VERSIONED, include_in_schema=False)
-    app.include_router(links_router.router, prefix=VERSIONED, include_in_schema=False)
+    app.include_router(links_routes, prefix=VERSIONED, include_in_schema=False)
     app.include_router(references.router, prefix=VERSIONED, include_in_schema=False)
     app.include_router(structures.router, prefix=VERSIONED, include_in_schema=False)
     return app

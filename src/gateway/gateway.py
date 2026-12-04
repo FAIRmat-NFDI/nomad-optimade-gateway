@@ -10,84 +10,28 @@ FastAPI app serving them plus the index meta-database that links to them.
 match what is mounted.
 """
 
-from typing import Any, ClassVar
+from typing import Any
 
 from fastapi import FastAPI
-from optimade import __api_version__
-from optimade.models import Implementation, LinksResource, Provider
+from optimade.models import LinksResource, Provider
 from optimade.models.links import LinksResourceAttributes
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
-from optimade.server.routers import index_info, versions
+from optimade.server.routers import versions
 from optimade.server.routers.utils import JSONAPIResponse
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
+from pydantic import AnyHttpUrl
 
-from gateway import __version__
-from gateway.apps import VERSIONED, OptimadeAppSpec, create_database_app
-from gateway.routers import landing
+from gateway.apps import (
+    IMPLEMENTATION,
+    VERSIONED,
+    OptimadeAppSpec,
+    create_database_app,
+    database_config,
+    database_provider,
+)
+from gateway.routers import index_info, landing_index
 from gateway.routers import links as links_router
 
-__all__ = (
-    "IMPLEMENTATION",
-    "OptimadeGateway",
-    "ServerConfig",
-)
-
-
-IMPLEMENTATION = Implementation(
-    name="OPTIMADE Translation Service for NOMAD",
-    version=__version__,
-    source_url="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway",
-    issue_tracker="https://github.com/FAIRmat-NFDI/nomad-optimade-gateway/issues",
-    homepage="https://nomad-lab.eu",
-    maintainer={"email": "support@nomad-lab.eu"},
-)
-"""This OPTIMADE implementation, reported by the index and every database (a
-fixed `ServerConfig` attribute, not a setting)."""
-
-
-# What optimade (routers, mappers, entry collections, exception handlers) and
-# the NOMAD collection read from ``request.app.state.config``: the gateway
-# builds one per mounted app (each database, and the index).
-
-
-class ServerConfig(BaseModel):
-    """One mounted app's config: the gateway's settings (see `OptimadeGateway`)
-    plus, for a database, what its spec sets."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    # Set by the gateway for each mounted app.
-
-    base_url: str
-    """This app's public URL."""
-    index_base_url: str
-    """The index's public URL."""
-    provider: Provider
-    debug: bool
-    nomad_api_url: str
-    nomad_api_token: str | None
-    page_limit: int = 20
-    page_limit_max: int = 500
-    license: AnyHttpUrl | None = None
-    default_db: str | None = None
-    """The index's default database."""
-    aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
-    length_aliases: dict[str, dict[str, str]] = Field(default_factory=dict)
-    provider_fields: dict[str, list[str | dict[str, Any]]] = Field(default_factory=dict)
-
-    # Fixed: read by optimade, never changed by the gateway.
-
-    is_index: bool = False
-
-    implementation: ClassVar[Implementation] = IMPLEMENTATION
-    schema_url: ClassVar[str] = (
-        f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade.json"
-    )
-    index_schema_url: ClassVar[str] = (
-        f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade_index.json"
-    )
-    validate_api_response: ClassVar[bool] = True
-    request_delay: ClassVar[float | None] = None
+__all__ = ("OptimadeGateway",)
 
 
 class OptimadeGateway:
@@ -132,6 +76,11 @@ class OptimadeGateway:
         self.specs: list[OptimadeAppSpec] = []
         """The registered databases, in registration order."""
 
+        # TODO: replace with the local one
+        self.index_schema_url = (
+            "https://schemas.optimade.org/openapi/v1/optimade_index.json"
+        )
+
     def register(self, spec: OptimadeAppSpec) -> None:
         """Serve the database `spec` at ``/{spec.name}`` and link it from the
         index. The first one registered is the index's default database."""
@@ -151,41 +100,79 @@ class OptimadeGateway:
 
         # Behind a proxy that strips a path prefix, run the server with
         # ``--root-path <prefix>``.
-        app = self._create_index()
+
+        app = FastAPI(
+            docs_url=None,
+            redoc_url=None,
+            openapi_url=None,
+            default_response_class=JSONAPIResponse,
+        )
+
+        for exception, handler in OPTIMADE_EXCEPTIONS:
+            app.add_exception_handler(exception, handler)
+
+        index_links = [self.root_link] + [
+            LinksResource(
+                id=spec.name,
+                type="links",
+                attributes=LinksResourceAttributes(
+                    name=spec.title,
+                    description=spec.description,
+                    base_url=f"{self.base_url}/{spec.name}",
+                    homepage=database_provider(spec, self.provider).homepage,
+                    link_type="child",
+                ),
+            )
+            for spec in self.specs
+        ]
+
+        # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
+        app.include_router(
+            landing_index.create_router(
+                provider=self.provider,
+                implementation=IMPLEMENTATION,
+                base_url=self.base_url,
+                index_base_url=self.base_url,
+                endpoints=["links", "info"],
+            )
+        )
+        info = index_info.create_router(
+            base_url=self.base_url,
+            default_db=self.specs[0].name,
+            provider=self.provider,
+            implementation=IMPLEMENTATION,
+            schema=self.index_schema_url,
+        )
+        links = links_router.create_router(
+            links=index_links,
+            provider=self.provider,
+            implementation=IMPLEMENTATION,
+            schema=self.index_schema_url,
+        )
+        app.include_router(versions.router)
+        app.include_router(info)
+        app.include_router(links)
+
+        app.include_router(info, prefix=VERSIONED, include_in_schema=False)
+        app.include_router(links, prefix=VERSIONED, include_in_schema=False)
 
         for spec in self.specs:
             app.mount(
                 f"/{spec.name}",
                 create_database_app(
                     spec,
-                    self._database_config(spec),
+                    database_config(
+                        spec,
+                        base_url=self.base_url,
+                        provider=self.provider,
+                        debug=self.debug,
+                        nomad_api_url=self.nomad_api_url,
+                        nomad_api_token=self.nomad_api_token,
+                    ),
                     links=[self.root_link],
                 ),
             )
         return app
-
-    def _database_provider(self, spec: OptimadeAppSpec) -> Provider:
-        """The gateway's provider with `spec`'s fields applied over it."""
-        return Provider(
-            **{**self.provider.model_dump(exclude_unset=True), **spec.provider}
-        )
-
-    def _database_config(self, spec: OptimadeAppSpec) -> ServerConfig:
-        """What optimade reads for the database `spec`."""
-        return ServerConfig(
-            base_url=f"{self.base_url}/{spec.name}",
-            index_base_url=self.base_url,
-            provider=self._database_provider(spec),
-            debug=self.debug,
-            nomad_api_url=self.nomad_api_url,
-            nomad_api_token=self.nomad_api_token,
-            page_limit=spec.page_limit,
-            page_limit_max=spec.page_limit_max,
-            license=AnyHttpUrl(spec.license) if spec.license else None,
-            aliases={"structures": dict(spec.aliases)},
-            length_aliases={"structures": dict(spec.length_aliases)},
-            provider_fields={"structures": list(spec.provider_fields)},
-        )
 
     @property
     def root_link(self) -> LinksResource:
@@ -201,60 +188,3 @@ class OptimadeGateway:
                 link_type="root",
             ),
         )
-
-    def _create_index(self) -> FastAPI:
-        """The index meta-database, linking to one child database per
-        registered spec; the first is the default database."""
-        config = ServerConfig(
-            is_index=True,
-            # Served at the root, so the gateway's base URL is its own.
-            base_url=self.base_url,
-            index_base_url=self.base_url,
-            provider=self.provider,
-            debug=self.debug,
-            nomad_api_url=self.nomad_api_url,
-            nomad_api_token=self.nomad_api_token,
-            default_db=self.specs[0].name,
-        )
-        index_links = [self.root_link] + [
-            LinksResource(
-                id=spec.name,
-                type="links",
-                attributes=LinksResourceAttributes(
-                    name=spec.title,
-                    description=spec.description,
-                    base_url=f"{self.base_url}/{spec.name}",
-                    homepage=self._database_provider(spec).homepage,
-                    link_type="child",
-                ),
-            )
-            for spec in self.specs
-        ]
-        app = FastAPI(
-            docs_url=None,
-            redoc_url=None,
-            openapi_url=None,
-            default_response_class=JSONAPIResponse,
-        )
-
-        # Everything the routers (and exception handlers) read from
-        # ``request.app.state``. No entry collections: every response is built
-        # from the config and the fixed links.
-        app.state.config = config
-        app.state.links = index_links
-
-        for exception, handler in OPTIMADE_EXCEPTIONS:
-            app.add_exception_handler(exception, handler)
-
-        # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
-        app.include_router(landing.router)
-        app.include_router(versions.router)
-        app.include_router(index_info.router)
-        app.include_router(links_router.router)
-
-        app.include_router(index_info.router, prefix=VERSIONED, include_in_schema=False)
-        app.include_router(
-            links_router.router, prefix=VERSIONED, include_in_schema=False
-        )
-
-        return app

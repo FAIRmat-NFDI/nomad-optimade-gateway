@@ -11,8 +11,8 @@ from optimade.server.query_params import EntryListingQueryParams, SingleEntryQue
 
 from gateway.utils.filtertransformers import NomadGraphTransformer
 
-if TYPE_CHECKING:  # gateway.gateway imports this module (through gateway.apps)
-    from gateway.gateway import ServerConfig
+if TYPE_CHECKING:  # gateway.apps imports this module
+    from gateway.apps import ServerConfig
 
 _METER_TO_ANGSTROM = 1e10
 
