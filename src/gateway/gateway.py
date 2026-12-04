@@ -10,9 +10,10 @@ FastAPI app serving them plus the index meta-database that links to them.
 match what is mounted.
 """
 
-from typing import Any
+from dataclasses import dataclass, field
 
 from fastapi import FastAPI
+from optimade import __api_version__
 from optimade.models import LinksResource, Provider
 from optimade.models.links import LinksResourceAttributes
 from optimade.server.exception_handlers import OPTIMADE_EXCEPTIONS
@@ -34,6 +35,7 @@ from gateway.routers import links as links_router
 __all__ = ("OptimadeGateway",)
 
 
+@dataclass(kw_only=True)
 class OptimadeGateway:
     """The databases the gateway serves, and the settings they share.
 
@@ -42,51 +44,53 @@ class OptimadeGateway:
     it at ``/{spec.name}``.
     """
 
-    def __init__(
-        self,
-        *,
-        provider: Provider | dict[str, Any],
-        base_url: str,
-        nomad_api_url: str = "http://localhost:8000/api/v1",
-        nomad_api_token: str | None = None,
-        debug: bool = False,
-    ) -> None:
-        self.provider = Provider.model_validate(provider)
-        """The index's provider; each database's spec overrides some of its
-        fields."""
+    provider: Provider
+    """The index's provider (a `Provider` or a dict of its fields); each
+    database's spec overrides some of its fields."""
 
-        # Validated (an http(s) URL), so a missing or malformed one fails here.
-        self.base_url = str(AnyHttpUrl(base_url)).rstrip("/")
-        """Public URL the gateway, and so its index, is served at; each
-        database is at ``{base_url}/{name}``. Every URL
-        the gateway advertises (links, ``available_api_versions``) is built
-        from it, so it must be the address clients use."""
+    base_url: str
+    """Public URL the gateway, and so its index, is served at; each database is
+    at ``{base_url}/{name}``. Every URL the gateway advertises (links,
+    ``available_api_versions``) is built from it, so it must be the address
+    clients use."""
 
-        self.nomad_api_url = nomad_api_url
-        """Base URL of the NOMAD API queried for entries. NOMAD's default
-        ``api_base_path`` is ``/nomad-oasis``, so a local instance is usually
-        at e.g. ``http://localhost:8000/nomad-oasis/api/v1``."""
+    nomad_api_url: str = "http://localhost:8000/api/v1"
+    """Base URL of the NOMAD API queried for entries. NOMAD's default
+    ``api_base_path`` is ``/nomad-oasis``, so a local instance is usually at
+    e.g. ``http://localhost:8000/nomad-oasis/api/v1``."""
 
-        self.nomad_api_token = nomad_api_token
-        """Optional bearer token for the NOMAD API."""
+    nomad_api_token: str | None = None
+    """Optional bearer token for the NOMAD API."""
 
-        self.debug = debug
-        """Add tracebacks to error responses."""
+    debug: bool = False
+    """Add tracebacks to error responses."""
 
-        self.specs: list[OptimadeAppSpec] = []
-        """The registered databases, in registration order."""
+    specs: list[OptimadeAppSpec] = field(default_factory=list, init=False)
+    """The registered databases, in registration order (see `register`)."""
 
-        # TODO: replace with the local one
-        self.index_schema_url = (
-            "https://schemas.optimade.org/openapi/v1/optimade_index.json"
-        )
+    def __post_init__(self) -> None:
+        # Validated here, so a malformed provider or URL fails at start-up.
+        self.provider = Provider.model_validate(self.provider)
+        self.base_url = str(AnyHttpUrl(self.base_url)).rstrip("/")
+
+    @property
+    def index_schema_url(self) -> str:
+        """The index's schema URL: its own OpenAPI document."""
+        return f"{self.base_url}/openapi.json"
 
     def register(self, spec: OptimadeAppSpec) -> None:
         """Serve the database `spec` at ``/{spec.name}`` and link it from the
         index. The first one registered is the index's default database."""
 
         # The index, at the root, serves these paths itself.
-        reserved = {"info", "links", "versions", VERSIONED.strip("/")}
+        reserved = {
+            "info",
+            "links",
+            "versions",
+            "docs",
+            "openapi.json",
+            VERSIONED.strip("/"),
+        }
         if spec.name in reserved or spec.name in {s.name for s in self.specs}:
             raise ValueError(f"A database cannot be named {spec.name!r}: taken.")
 
@@ -102,39 +106,26 @@ class OptimadeGateway:
         # ``--root-path <prefix>``.
 
         app = FastAPI(
+            title=self.provider.name,
+            description=self.provider.description,
+            version=__api_version__,
+            # The docs page needs the OpenAPI schema it is built from.
             docs_url=None,
             redoc_url=None,
-            openapi_url=None,
+            openapi_url="/openapi.json",
             default_response_class=JSONAPIResponse,
         )
 
         for exception, handler in OPTIMADE_EXCEPTIONS:
             app.add_exception_handler(exception, handler)
 
-        index_links = [self.root_link] + [
-            LinksResource(
-                id=spec.name,
-                type="links",
-                attributes=LinksResourceAttributes(
-                    name=spec.title,
-                    description=spec.description,
-                    base_url=f"{self.base_url}/{spec.name}",
-                    homepage=database_provider(spec, self.provider).homepage,
-                    link_type="child",
-                ),
-            )
-            for spec in self.specs
-        ]
-
         # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
-        app.include_router(
-            landing_index.create_router(
-                provider=self.provider,
-                implementation=IMPLEMENTATION,
-                base_url=self.base_url,
-                index_base_url=self.base_url,
-                endpoints=["links", "info"],
-            )
+        landing = landing_index.create_router(
+            provider=self.provider,
+            implementation=IMPLEMENTATION,
+            base_url=self.base_url,
+            index_base_url=self.base_url,
+            endpoints=["links", "info"],
         )
         info = index_info.create_router(
             base_url=self.base_url,
@@ -144,14 +135,15 @@ class OptimadeGateway:
             schema=self.index_schema_url,
         )
         links = links_router.create_router(
-            links=index_links,
+            links=self.links,
             provider=self.provider,
             implementation=IMPLEMENTATION,
             schema=self.index_schema_url,
         )
-        app.include_router(versions.router)
+        app.include_router(landing)
         app.include_router(info)
         app.include_router(links)
+        app.include_router(versions.router)
 
         app.include_router(info, prefix=VERSIONED, include_in_schema=False)
         app.include_router(links, prefix=VERSIONED, include_in_schema=False)
@@ -182,9 +174,28 @@ class OptimadeGateway:
             type="links",
             attributes=LinksResourceAttributes(
                 name=self.provider.name,
-                description="Index meta-database of the NOMAD OPTIMADE gateway",
+                description=self.provider.description,
                 base_url=self.base_url,
                 homepage=self.provider.homepage,
                 link_type="root",
             ),
         )
+
+    @property
+    def links(self) -> list[LinksResource]:
+        """The index's links: the `root_link`, then one ``child`` link per
+        registered database."""
+        return [self.root_link] + [
+            LinksResource(
+                id=spec.name,
+                type="links",
+                attributes=LinksResourceAttributes(
+                    name=spec.title,
+                    description=spec.description,
+                    base_url=f"{self.base_url}/{spec.name}",
+                    homepage=database_provider(spec, self.provider).homepage,
+                    link_type="child",
+                ),
+            )
+            for spec in self.specs
+        ]

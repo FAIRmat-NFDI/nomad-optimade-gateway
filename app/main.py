@@ -26,7 +26,7 @@ gateway = OptimadeGateway(
     # The index's provider; each database's SPEC overrides some of its fields.
     provider={
         "prefix": "nomad",
-        "name": "NOMAD Repository and Archive",
+        "name": "Index meta-database of the NOMAD OPTIMADE gateway",
         "description": "NOMAD (Novel Materials Discovery) Laboratory data "
         "repository for computational materials science",
         "homepage": "https://nomad-lab.eu",

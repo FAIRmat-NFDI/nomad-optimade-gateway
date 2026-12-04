@@ -1,3 +1,4 @@
+# TODO: refactoring
 """Factories and shared helpers that build OPTIMADE FastAPI applications.
 
 The gateway (`gateway.gateway.OptimadeGateway`) serves several OPTIMADE databases
