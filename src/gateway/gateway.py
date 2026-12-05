@@ -24,7 +24,7 @@ from pydantic import AnyHttpUrl
 from gateway import IMPLEMENTATION, VERSIONED
 from gateway.apps import OptimadeAppSpec, create_database_app, database_provider
 from gateway.exception_handlers import create_exception_handlers
-from gateway.routers import index_info, landing_index
+from gateway.routers import info_index, landing
 from gateway.routers import links as links_router
 
 __all__ = ("OptimadeGateway",)
@@ -123,7 +123,7 @@ class OptimadeGateway:
         ):
             app.add_exception_handler(exception, handler)
 
-        info = index_info.create_router(
+        info = info_index.create_router(
             base_url=self.base_url,
             default_db=self.specs[0].name,
             provider=self.provider,
@@ -139,7 +139,7 @@ class OptimadeGateway:
         endpoints = {"links": links, "info": info}
 
         app.include_router(
-            landing_index.create_router(
+            landing.create_router(
                 provider=self.provider,
                 implementation=IMPLEMENTATION,
                 base_url=self.base_url,

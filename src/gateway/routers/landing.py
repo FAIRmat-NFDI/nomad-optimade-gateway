@@ -1,4 +1,4 @@
-"""``/``: the HTML landing page of an OPTIMADE database app.
+"""``/``: the HTML landing page of a database app or of the index meta-database.
 
 Adapted from optimade's ``optimade.server.routers.landing``. `create_router`
 takes everything the page shows as arguments, so the route reads nothing from
