@@ -13,6 +13,8 @@ from fastapi.responses import HTMLResponse
 from optimade import __api_version__
 from optimade.models import Implementation, Provider
 
+from gateway import VERSIONED
+
 __all__ = ("create_router",)
 
 TEMPLATE = (Path(__file__).parent / "static" / "landing_page.html").read_text()
@@ -29,7 +31,7 @@ def render(
     endpoints: list[str],
 ) -> str:
     """The landing page HTML, linking `endpoints` under ``{base_url}/vMAJOR/``."""
-    versioned_url = f"{base_url.rstrip('/')}/v{__api_version__.split('.')[0]}/"
+    versioned_url = f"{base_url.rstrip('/')}{VERSIONED}/"
 
     html = TEMPLATE
     for name, value in {

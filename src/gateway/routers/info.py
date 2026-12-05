@@ -26,6 +26,7 @@ from optimade.server.schemas import (
     retrieve_queryable_properties,
 )
 
+from gateway import VERSIONED
 from gateway.routers.meta import response_meta
 
 __all__ = ("create_router",)
@@ -48,7 +49,6 @@ def create_router(
     if unknown:
         raise ValueError(f"No info schema for entry types {sorted(unknown)}.")
 
-    major = __api_version__.split(".")[0]
     router = APIRouter(redirect_slashes=True)
 
     def meta(request: Request):
@@ -78,7 +78,7 @@ def create_router(
                     api_version=__api_version__,
                     available_api_versions=[
                         {
-                            "url": f"{base_url.rstrip('/')}/v{major}",
+                            "url": f"{base_url.rstrip('/')}{VERSIONED}/",
                             "version": __api_version__,
                         }
                     ],

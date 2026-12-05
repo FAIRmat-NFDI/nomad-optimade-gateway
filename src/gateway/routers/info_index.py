@@ -18,6 +18,7 @@ from optimade.models import (
 )
 from optimade.server.schemas import ERROR_RESPONSES
 
+from gateway import VERSIONED
 from gateway.routers.meta import response_meta
 
 __all__ = ("create_router",)
@@ -33,7 +34,6 @@ def create_router(
 ) -> APIRouter:
     """A router serving the index's ``/info``: served at `base_url`, with
     `default_db` (a ``child`` link's id) as its default database."""
-    major = __api_version__.split(".")[0]
     router = APIRouter(redirect_slashes=True)
 
     @router.get(
@@ -60,7 +60,7 @@ def create_router(
                     api_version=__api_version__,
                     available_api_versions=[
                         {
-                            "url": f"{base_url.rstrip('/')}/v{major}/",
+                            "url": f"{base_url.rstrip('/')}{VERSIONED}/",
                             "version": __api_version__,
                         }
                     ],
