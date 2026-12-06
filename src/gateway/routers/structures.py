@@ -11,7 +11,7 @@ import urllib.parse
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from optimade.exceptions import InternalServerError
+from optimade.exceptions import InternalServerError, NotImplementedResponse
 from optimade.models import (
     Implementation,
     Provider,
@@ -125,6 +125,11 @@ def create_router(
         entry_id: str,
         params: Annotated[SingleEntryQueryParams, Depends()],
     ) -> dict[str, Any]:
+        if "dimension_slices" in request.query_params:
+            raise NotImplementedResponse(
+                detail="Slices of list properties (`dimension_slices`) are not "
+                "implemented."
+            )
         params.filter = f'id="{entry_id}"'  # type: ignore[attr-defined]
         results, data_returned, more, included = find(request, params)
         if more:
