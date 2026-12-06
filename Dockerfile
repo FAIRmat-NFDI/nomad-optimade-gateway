@@ -21,8 +21,11 @@ COPY app app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 
+# GATEWAY_BASE_URL must be the public URL clients use: override it in a real
+# deployment (e.g. `-e GATEWAY_BASE_URL=https://example.org/optimade`).
 ENV PATH="/srv/.venv/bin:$PATH" \
-    OPTIMADE_LOG_DIR=/tmp
+    OPTIMADE_LOG_DIR=/tmp \
+    GATEWAY_BASE_URL=http://localhost:8000
 
 RUN useradd --system --uid 1000 optimade
 USER optimade

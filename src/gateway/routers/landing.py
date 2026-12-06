@@ -18,8 +18,7 @@ from gateway import VERSIONED
 __all__ = ("create_router",)
 
 TEMPLATE = (Path(__file__).parent / "static" / "landing_page.html").read_text()
-"""The page, with ``{{ name }}``, ``{% ENDPOINTS %}`` and ``{% INDEX_BASE_URL %}``
-placeholders."""
+"""The page, with ``{{ name }}`` and ``{% ENDPOINTS %}`` placeholders."""
 
 
 def render(
@@ -27,7 +26,6 @@ def render(
     provider: Provider,
     implementation: Implementation,
     base_url: str,
-    index_base_url: str,
     endpoints: list[str],
 ) -> str:
     """The landing page HTML, linking `endpoints` under ``{base_url}/vMAJOR/``."""
@@ -46,17 +44,12 @@ def render(
     }.items():
         html = html.replace(f"{{{{ {name} }}}}", value)
 
-    html = html.replace(
+    return html.replace(
         "{% ENDPOINTS %}",
         "\n".join(
             f'<li><a href="{versioned_url}{e}">{versioned_url}{e}</a></li>'
             for e in endpoints
         ),
-    )
-    return html.replace(
-        "{% INDEX_BASE_URL %}",
-        f'<h3>Index base URL:</h3>\n<p><a href="{index_base_url}">'
-        f"{index_base_url}</a></p>\n",
     )
 
 
@@ -65,7 +58,6 @@ def create_router(
     provider: Provider,
     implementation: Implementation,
     base_url: str,
-    index_base_url: str,
     endpoints: list[str],
 ) -> APIRouter:
     """A router serving, at ``/``, the landing page for these values (see
@@ -74,11 +66,10 @@ def create_router(
         provider=provider,
         implementation=implementation,
         base_url=base_url,
-        index_base_url=index_base_url,
         endpoints=endpoints,
     )
 
-    router = APIRouter(redirect_slashes=True)
+    router = APIRouter()
 
     @router.get("/", response_class=HTMLResponse, include_in_schema=False)
     def landing() -> HTMLResponse:

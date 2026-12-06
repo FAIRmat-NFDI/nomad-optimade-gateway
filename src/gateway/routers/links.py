@@ -8,14 +8,12 @@ parameters such as ``filter`` are not supported: clients get the whole (short)
 list.
 """
 
-from typing import Annotated, Any
+from collections.abc import Callable
+from typing import Any
 
-from fastapi import APIRouter, Depends, Request
-from optimade.models import Implementation, LinksResource, LinksResponse, Provider
-from optimade.server.query_params import EntryListingQueryParams
+from fastapi import APIRouter, Request
+from optimade.models import LinksResource, LinksResponse, ResponseMeta
 from optimade.server.schemas import ERROR_RESPONSES
-
-from gateway.routers.meta import response_meta
 
 __all__ = ("create_router",)
 
@@ -23,13 +21,11 @@ __all__ = ("create_router",)
 def create_router(
     *,
     links: list[LinksResource],
-    provider: Provider,
-    implementation: Implementation,
-    schema: str,
+    meta: Callable[..., ResponseMeta],
 ) -> APIRouter:
-    """A router serving `links` at ``/links``, with `provider`, `implementation`
-    and `schema` in the response ``meta``."""
-    router = APIRouter(redirect_slashes=True)
+    """A router serving `links` at ``/links``, whose responses' ``meta``
+    `meta` builds."""
+    router = APIRouter()
 
     @router.get(
         "/links",
@@ -38,21 +34,17 @@ def create_router(
         tags=["Links"],
         responses=ERROR_RESPONSES,
     )
-    def get_links(
-        request: Request, params: Annotated[EntryListingQueryParams, Depends()]
-    ) -> dict[str, Any]:
-        if params.filter:
+    def get_links(request: Request, filter: str | None = None) -> dict[str, Any]:
+        # Only ``filter`` is read: answered with 501 rather than ignored.
+        if filter:
             raise NotImplementedError(
                 "Filtering is not supported on the links endpoint."
             )
         return {
             "links": None,
             "data": links,
-            "meta": response_meta(
+            "meta": meta(
                 request.url,
-                provider=provider,
-                implementation=implementation,
-                schema=schema,
                 data_returned=len(links),
                 data_available=len(links),
             ),

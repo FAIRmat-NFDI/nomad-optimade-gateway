@@ -5,40 +5,32 @@ is no collection behind it. Query parameters are accepted but ignored.
 routes read nothing from ``request.app.state``.
 """
 
+from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from optimade.models import (
-    Implementation,
-    Provider,
     ReferenceResponseMany,
     ReferenceResponseOne,
+    ResponseMeta,
 )
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
 from optimade.server.schemas import ERROR_RESPONSES
 
-from gateway.routers.meta import response_meta
-
 __all__ = ("create_router",)
 
 
-def create_router(
-    *, provider: Provider, implementation: Implementation, schema: str
-) -> APIRouter:
+def create_router(*, meta: Callable[..., ResponseMeta]) -> APIRouter:
     """A router serving the (empty) ``/references`` and
-    ``/references/{entry_id}``, with `provider`, `implementation` and `schema`
-    in the response ``meta``."""
-    router = APIRouter(redirect_slashes=True)
+    ``/references/{entry_id}``, whose responses' ``meta`` `meta` builds."""
+    router = APIRouter()
 
     def empty(request: Request, data: list | None) -> dict[str, Any]:
         return {
             "links": None,
             "data": data,
-            "meta": response_meta(
+            "meta": meta(
                 request.url,
-                provider=provider,
-                implementation=implementation,
-                schema=schema,
                 data_returned=0,
                 data_available=0,
             ),

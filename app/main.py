@@ -1,42 +1,53 @@
 """ASGI entrypoint for the NOMAD OPTIMADE gateway.
 
 Run with e.g. ``fastapi run`` (uses ``[tool.fastapi] entrypoint``) or
-``uvicorn app.main:app``. All settings are below; none are read from the
-environment.
+``uvicorn app.main:app``. All settings are below; only those that differ per
+deployment are read from the environment:
+
+``GATEWAY_BASE_URL``
+    The public URL the gateway is served at, without a trailing slash
+    (default ``http://localhost:5000``, for ``fastapi dev --port 5000``).
+``NOMAD_API_TOKEN``
+    Optional bearer token for the NOMAD API.
 
 The gateway mounts one FastAPI app per registered database, each built by a
-`NomadApp` subclass in its own module under ``app/apps/``, plus the index
+`NomadApp` instance (``app``) in its own module under ``app/apps/``, plus the index
 linking to them::
 
-    /calculations/... NOMAD calculations         (docs: /calculations/v1/extensions/docs)
-    /mofs/...         metal-organic frameworks   (docs: /mofs/v1/extensions/docs)
-    /...              index meta-database
+    /...                  index meta-database
+    /app/calculations/... NOMAD calculations         (docs: /app/calculations/docs)
+    /app/mofs/...         metal-organic frameworks   (docs: /app/mofs/docs)
 
-To add a database: create ``app/apps/<name>.py`` with a `NomadApp` subclass and
-register it below.
+To add a database: create ``app/apps/<name>.py`` with a `NomadApp` instance,
+``app``, and register it below.
 """
+
+import os
 
 from optimade.models import Provider
 
 from app.apps import calculations, mofs
-from gateway.gateway import OptimadeGateway
+from gateway.index import IndexApp
+from gateway.main import OptimadeGateway
 
 gateway = OptimadeGateway(
-    debug=False,
-    base_url="http://localhost:5000",
+    base_url=os.environ.get("GATEWAY_BASE_URL", "http://localhost:5000"),
     # The NOMAD API every database queries.
     nomad_api_url="https://nomad-lab.eu/backend/api/v1",
-    # The index's provider; each database's ``provider`` overrides some of its fields.
-    provider=Provider(
-        prefix="nomad",
-        name="Index meta-database of the NOMAD OPTIMADE gateway",
-        description="NOMAD (Novel Materials Discovery) Laboratory data "
-        "repository for computational materials science",
-        homepage="https://nomad-lab.eu",
+    nomad_api_token=os.environ.get("NOMAD_API_TOKEN"),
+    # The index meta-database; each database has its own provider.
+    index=IndexApp(
+        provider=Provider(
+            prefix="nomad",
+            name="Index meta-database of the NOMAD OPTIMADE gateway",
+            description="NOMAD (Novel Materials Discovery) Laboratory data "
+            "repository for computational materials science",
+            homepage="https://nomad-lab.eu",
+        ),
     ),
 )
-# The first is the index's default database.
-gateway.register(calculations.CalculationsApp())
-gateway.register(mofs.MofsApp())
+
+gateway.register(calculations.app)
+gateway.register(mofs.app)
 
 app = gateway.build()

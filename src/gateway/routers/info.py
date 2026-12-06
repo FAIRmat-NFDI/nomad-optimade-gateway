@@ -9,15 +9,16 @@ else the responses report, as arguments: the routes read nothing from
 ``/info/files``.
 """
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, Request
 from fastapi.exceptions import StarletteHTTPException
 from optimade import __api_version__
 from optimade.models import (
     EntryInfoResource,
     EntryInfoResponse,
-    Implementation,
     InfoResponse,
-    Provider,
+    ResponseMeta,
 )
 from optimade.models.baseinfo import BaseInfoAttributes, BaseInfoResource, Link
 from optimade.server.schemas import (
@@ -27,7 +28,6 @@ from optimade.server.schemas import (
 )
 
 from gateway import VERSIONED
-from gateway.routers.meta import response_meta
 
 __all__ = ("create_router",)
 
@@ -37,9 +37,7 @@ def create_router(
     base_url: str,
     entry_types: list[str],
     license: str | None,
-    provider: Provider,
-    implementation: Implementation,
-    schema: str,
+    meta: Callable[..., ResponseMeta],
 ) -> APIRouter:
     """A router serving the ``/info`` of a database at `base_url` that serves
     `entry_types` (each must have an info schema), under the data `license`
@@ -49,17 +47,7 @@ def create_router(
     if unknown:
         raise ValueError(f"No info schema for entry types {sorted(unknown)}.")
 
-    router = APIRouter(redirect_slashes=True)
-
-    def meta(request: Request):
-        return response_meta(
-            request.url,
-            provider=provider,
-            implementation=implementation,
-            schema=schema,
-            data_returned=1,
-            data_available=1,
-        )
+    router = APIRouter()
 
     @router.get(
         "/info",
@@ -70,10 +58,10 @@ def create_router(
     )
     def get_info(request: Request) -> InfoResponse:
         return InfoResponse(
-            meta=meta(request),
+            meta=meta(request.url, data_returned=1, data_available=1),
             data=BaseInfoResource(
-                id=BaseInfoResource.model_fields["id"].default,
-                type=BaseInfoResource.model_fields["type"].default,
+                id="/",
+                type="info",
                 attributes=BaseInfoAttributes(
                     api_version=__api_version__,
                     available_api_versions=[
@@ -118,7 +106,7 @@ def create_router(
         )
         output_fields_by_format = {"json": list(properties)}
         return EntryInfoResponse(
-            meta=meta(request),
+            meta=meta(request.url, data_returned=1, data_available=1),
             data=EntryInfoResource(
                 id=entry,
                 formats=list(output_fields_by_format),
