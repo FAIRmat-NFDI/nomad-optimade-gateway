@@ -1,10 +1,17 @@
 """The gateway: collects the OPTIMADE databases to serve, then builds one
 FastAPI app serving them plus the index meta-database that links to them.
 
-    gateway = OptimadeGateway(base_url="https://example.org", provider=Provider(...))
-    gateway.register(calculations.SPEC)   # served at /calculations
-    gateway.register(mofs.SPEC)           # served at /mofs
+    gateway = OptimadeGateway(base_url="https://example.org", provider=Provider(...),
+                              nomad_api_url="https://nomad-lab.eu/backend/api/v1")
+    gateway.register(CalculationsApp())   # served at /calculations
+    gateway.register(MofsApp())           # served at /mofs
     app = gateway.build()                 # the ASGI app: the index, at /
+
+A database is anything with a `name`, `provider` fields and a `create_app`
+method that builds its FastAPI app from what the gateway knows (where it is
+served, its provider, the link back to the index, the NOMAD API all databases
+share): see `Database`. `gateway.apps.NomadApp` is the one for NOMAD
+databases.
 
 `build` sees every registered database at once, so the index's links always
 match what is mounted.
@@ -12,6 +19,7 @@ match what is mounted.
 
 import re
 from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 from fastapi import FastAPI
 from optimade import __api_version__
@@ -22,12 +30,11 @@ from optimade.server.routers.utils import JSONAPIResponse
 from pydantic import AnyHttpUrl
 
 from gateway import IMPLEMENTATION, VERSIONED
-from gateway.apps import OptimadeAppSpec, create_database_app, database_provider
 from gateway.exception_handlers import create_exception_handlers
 from gateway.routers import info_index, landing
 from gateway.routers import links as links_router
 
-__all__ = ("OptimadeGateway",)
+__all__ = ("Database", "OptimadeGateway")
 
 RESERVED_NAMES = frozenset(
     {"info", "links", "versions", "docs", "openapi.json", VERSIONED.strip("/")}
@@ -38,18 +45,48 @@ NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]*")
 """A database name: a single, lowercase URL path segment."""
 
 
+class Database(Protocol):
+    """A database the gateway serves, e.g. a `gateway.apps.NomadApp`."""
+
+    name: str
+    """URL path segment and links `id`, e.g. ``"mofs"`` -> ``/mofs/v1/...``."""
+
+    provider: dict[str, Any]
+    """The database's `Provider` fields (e.g. ``name``, ``description``,
+    ``homepage``), applied over the gateway's; unset fields keep the gateway's
+    values. Its name, description and homepage are also those of the index's
+    link to it."""
+
+    def create_app(
+        self,
+        *,
+        base_url: str,
+        index_base_url: str,
+        provider: Provider,
+        links: list[LinksResource],
+        debug: bool,
+        nomad_api_url: str,
+        nomad_api_token: str | None,
+    ) -> FastAPI:
+        """The app, served at `base_url`, with the index at `index_base_url`;
+        reporting `provider`, serving `links` (the ``root`` link back to the
+        index) at ``/links``, with tracebacks in error responses if `debug`,
+        and querying the NOMAD API at `nomad_api_url` if it needs to."""
+        ...
+
+
 @dataclass(kw_only=True)
 class OptimadeGateway:
     """The databases the gateway serves, and the settings they share.
 
     `register` the databases, then `build` the FastAPI app: the index
     meta-database, served at the root (``/``), with each database mounted in
-    it at ``/{spec.name}``.
+    it at ``/{name}``.
     """
 
     provider: Provider
-    """The index's provider; each database's spec overrides some of its
-    fields."""
+    """The index's provider; each database's ``provider`` overrides some of
+    its fields."""
 
     base_url: str
     """Public URL the gateway, and so its index, is served at; each database is
@@ -58,7 +95,7 @@ class OptimadeGateway:
     clients use."""
 
     nomad_api_url: str = "http://localhost:8000/api/v1"
-    """Base URL of the NOMAD API queried for entries. NOMAD's default
+    """Base URL of the NOMAD API every database queries. NOMAD's default
     ``api_base_path`` is ``/nomad-oasis``, so a local instance is usually at
     e.g. ``http://localhost:8000/nomad-oasis/api/v1``."""
 
@@ -68,7 +105,7 @@ class OptimadeGateway:
     debug: bool = False
     """Add tracebacks to error responses."""
 
-    specs: list[OptimadeAppSpec] = field(default_factory=list, init=False)
+    databases: list[Database] = field(default_factory=list, init=False)
     """The registered databases, in registration order (see `register`)."""
 
     def __post_init__(self) -> None:
@@ -81,24 +118,31 @@ class OptimadeGateway:
         """The index's schema URL: its own OpenAPI document."""
         return f"{self.base_url}/openapi.json"
 
-    def register(self, spec: OptimadeAppSpec) -> None:
-        """Serve the database `spec` at ``/{spec.name}`` and link it from the
+    def register(self, database: Database) -> None:
+        """Serve `database` at ``/{database.name}`` and link it from the
         index. The first one registered is the index's default database."""
 
-        if not NAME_PATTERN.fullmatch(spec.name):
+        name = database.name
+        if not NAME_PATTERN.fullmatch(name):
             raise ValueError(
                 f"A database name must be lowercase letters, digits, '_' or '-' "
-                f"(it is a URL path segment), not {spec.name!r}."
+                f"(it is a URL path segment), not {name!r}."
             )
-        if spec.name in RESERVED_NAMES or spec.name in {s.name for s in self.specs}:
-            raise ValueError(f"A database cannot be named {spec.name!r}: taken.")
+        if name in RESERVED_NAMES or name in {db.name for db in self.databases}:
+            raise ValueError(f"A database cannot be named {name!r}: taken.")
 
-        self.specs.append(spec)
+        self.databases.append(database)
+
+    def database_provider(self, database: Database) -> Provider:
+        """The gateway's `provider` with `database`'s fields applied over it."""
+        return Provider(
+            **{**self.provider.model_dump(exclude_unset=True), **database.provider}
+        )
 
     def build(self) -> FastAPI:
         """The FastAPI app serving the registered databases and their index."""
 
-        if not self.specs:
+        if not self.databases:
             raise ValueError("The gateway needs at least one database.")
 
         # Behind a proxy that strips a path prefix, run the server with
@@ -125,7 +169,7 @@ class OptimadeGateway:
 
         info = info_index.create_router(
             base_url=self.base_url,
-            default_db=self.specs[0].name,
+            default_db=self.databases[0].name,
             provider=self.provider,
             implementation=IMPLEMENTATION,
             schema=self.index_schema_url,
@@ -153,18 +197,17 @@ class OptimadeGateway:
             app.include_router(router)
             app.include_router(router, prefix=VERSIONED, include_in_schema=False)
 
-        for spec in self.specs:
+        for db in self.databases:
             app.mount(
-                f"/{spec.name}",
-                create_database_app(
-                    spec,
-                    base_url=f"{self.base_url}/{spec.name}",
+                f"/{db.name}",
+                db.create_app(
+                    base_url=f"{self.base_url}/{db.name}",
                     index_base_url=self.base_url,
-                    provider=database_provider(spec, self.provider),
+                    provider=self.database_provider(db),
+                    links=[self.root_link],
                     debug=self.debug,
                     nomad_api_url=self.nomad_api_url,
                     nomad_api_token=self.nomad_api_token,
-                    links=[self.root_link],
                 ),
             )
         return app
@@ -190,16 +233,16 @@ class OptimadeGateway:
         registered database."""
         return [self.root_link] + [
             LinksResource(
-                id=spec.name,
+                id=db.name,
                 type="links",
                 attributes=LinksResourceAttributes(
-                    name=spec.title,
-                    description=spec.description,
-                    base_url=f"{self.base_url}/{spec.name}",
-                    # The database's own homepage, if its spec sets one.
-                    homepage=spec.provider.get("homepage", self.provider.homepage),
+                    name=provider.name,
+                    description=provider.description,
+                    base_url=f"{self.base_url}/{db.name}",
+                    homepage=provider.homepage,
                     link_type="child",
                 ),
             )
-            for spec in self.specs
+            for db in self.databases
+            for provider in [self.database_provider(db)]
         ]

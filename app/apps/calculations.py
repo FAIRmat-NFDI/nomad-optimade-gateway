@@ -1,7 +1,7 @@
 """NOMAD calculations: entries with a simulation program name, exposed as
 OPTIMADE `structures`."""
 
-from gateway.apps import OptimadeAppSpec
+from gateway.apps import NomadApp
 
 #: OPTIMADE field name -> NOMAD search quantity.
 ALIASES = {
@@ -18,26 +18,25 @@ ALIASES = {
     "nsites": "results.properties.structures.structure_original.n_sites",
 }
 
-SPEC = OptimadeAppSpec(
-    name="calculations",
-    title="NOMAD calculations",
-    description="NOMAD calculations (entries with a simulation program name), "
-    "served as OPTIMADE structures.",
-    provider={
+
+class CalculationsApp(NomadApp):
+    """NOMAD calculations, served as OPTIMADE structures."""
+
+    name = "calculations"
+    provider = {
         "prefix": "nomad_calculations",
         "name": "NOMAD calculations",
         "description": "Calculations in the NOMAD Repository and Archive, "
         "entries with a simulation program name.",
         "homepage": "https://nomad-lab.eu/apps/calculations",
-    },
-    page_limit=10,
-    page_limit_max=10000,
-    aliases=ALIASES,
-    length_aliases={
+    }
+    page_limit = 10
+    page_limit_max = 10000
+    aliases = ALIASES
+    length_aliases = {
         "cartesian_site_positions": "nsites",
         "species_at_sites": "nsites",
-    },
-    provider_fields=["upload_id", "upload_create_time"],
+    }
+    provider_fields = ["upload_id", "upload_create_time"]
     # Entries that have a `results.method.simulation.program_name` quantity.
-    filter_locked={"quantities": "results.method.simulation.program_name"},
-)
+    filter_locked = {"quantities": "results.method.simulation.program_name"}

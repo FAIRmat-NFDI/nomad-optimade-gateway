@@ -35,12 +35,12 @@ app/                    the deployment
                         gateway
   apps/
     calculations.py, mofs.py
-                        one OptimadeAppSpec per database
+                        one NomadApp subclass per database
 src/gateway/            the installable package
   gateway.py            OptimadeGateway: collects the databases, then builds
                         the app serving them and the index linking to them;
                         ServerConfig, what optimade reads per mounted app
-  apps.py               OptimadeAppSpec and the database app factory
+  apps.py               NomadApp: builds a NOMAD database's app
   routers/              landing page, /info (only the served entry types),
                         static /links and /references
   utils/
@@ -55,13 +55,19 @@ parser, the transformer and the NOMAD collection. `links` (fixed at start-up)
 and `references` (always empty, as NOMAD has none) are static: the gateway's
 own routers serve them and ignore query parameters such as `filter`.
 
-Each database's `OptimadeAppSpec` sets what differs between databases: the
-OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is
-AND-ed with every request (for example, only entries with a topology labelled
-`MOF`).
+Each database's `NomadApp` subclass sets what differs between databases, as
+class attributes: its `name` and `provider`, the OPTIMADE -> NOMAD field `aliases`, and a `filter_locked`
+NOMAD query that is AND-ed with every request (for example, only entries with
+a topology labelled `MOF`). To customise more, override its methods, e.g.
+`create_structures_collection` for a different collection.
+
+The gateway mounts any `Database` (a `name`, `provider` fields and a
+`create_app` method), giving `create_app` where the app is served, its provider, the link back to the index and the NOMAD API
+settings, which are set once on the gateway and shared by all databases.
 
 ### Adding a database
 
-1. Create `app/apps/<name>.py` defining `SPEC = OptimadeAppSpec(...)`.
-2. Register it in `app/main.py`: `gateway.register(<name>.SPEC)`. It is mounted
-   at `/<name>/` and the index links to it automatically.
+1. Create `app/apps/<name>.py` defining a `NomadApp` subclass with its `name`,
+   `provider` and settings (see `app/apps/mofs.py`).
+2. Register it in `app/main.py`: `gateway.register(<name>.MyApp())`.
+   It is mounted at `/<name>/` and the index links to it automatically.
