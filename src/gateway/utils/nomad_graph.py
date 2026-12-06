@@ -24,7 +24,7 @@ _ARCHIVE_REQUIRED = {
 # Elasticsearch annotation in NOMAD's `results.py`, so they are not search
 # quantities and cannot be aliased (an alias would push them into
 # `required.include` and 422 the whole search). They are served through a
-# second `/entries/archive/query` fetch instead.
+# second Graph API fetch instead.
 _ARCHIVE_ONLY_FIELDS = {
     "lattice_vectors",
     "cartesian_site_positions",
@@ -178,31 +178,34 @@ class NomadGraphCollection(EntryCollection):
 
     def _fetch_archives(self, entry_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Fetches the `structure_original` archive section for the given page of
-        entries in one `/entries/archive/query` call. Returns entry_id ->
+        entries in one Graph API call (`entries` by id). Returns entry_id ->
         `structure_original` dict (empty when an entry has no such section).
+
+        NOMAD's `/entries/archive/query` returns the same sections, but is
+        rate-limited in production (one connection in flight, a new one every
+        5 seconds): requests through it timed out or failed with 429.
         """
         response = self.session.post(
-            f"{self.nomad_api_url}/entries/archive/query",
+            f"{self.nomad_api_url}/graph/query",
             json={
-                "owner": "public",
-                "query": {"entry_id:any": entry_ids},
-                "pagination": {"page_size": len(entry_ids)},
-                "required": _ARCHIVE_REQUIRED,
+                "entries": {
+                    entry_id: {"archive": _ARCHIVE_REQUIRED} for entry_id in entry_ids
+                }
             },
             timeout=60,
         )
         response.raise_for_status()
 
         archives: dict[str, dict[str, Any]] = {}
-        for item in response.json().get("data", []):
+        for entry_id, entry in response.json()["entries"].items():
             structure = (
-                (item.get("archive") or {})
+                (entry.get("archive") or {})
                 .get("results", {})
                 .get("properties", {})
                 .get("structures", {})
                 .get("structure_original", {})
             )
-            archives[item["entry_id"]] = structure or {}
+            archives[entry_id] = structure or {}
         return archives
 
     def _augment_from_archive(
