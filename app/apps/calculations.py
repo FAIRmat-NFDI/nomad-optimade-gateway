@@ -107,7 +107,6 @@ PROVIDER_FIELDS = [
         description="The volume of the cell of the structure as it was "
         "calculated, in cubic angstrom.",
         unit="angstrom^3",
-        si_factor=1e-30,
         sortable=True,
     ),
     ProviderProperty(
@@ -120,7 +119,6 @@ PROVIDER_FIELDS = [
         "spin channel of each item, in the same order. A value of 0 is a "
         "vanishing band gap; null means that no band gap was determined.",
         unit="eV",
-        si_factor=1.602176634e-19,
         records="results.properties.electronic.band_gap",
     ),
     ProviderProperty(

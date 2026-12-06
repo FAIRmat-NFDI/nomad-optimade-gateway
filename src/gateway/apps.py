@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import optimade
+import pint
 from fastapi import FastAPI
 from optimade import __api_version__
 from optimade.models import LinksResource, Provider, StructureResource
@@ -69,6 +70,8 @@ __all__ = (
     "database_provider",
 )
 
+_UNITS = pint.UnitRegistry()
+
 
 @dataclass(frozen=True)
 class ProviderProperty:
@@ -89,11 +92,8 @@ class ProviderProperty:
     description: str
 
     unit: str | None = None
-    """The unit of the served values, e.g. ``"eV"``."""
-
-    si_factor: float = 1.0
-    """A served value times this factor is NOMAD's value, which is in SI
-    units: ``1.602176634e-19`` for a property in eV that NOMAD keeps in joule."""
+    """The unit of the served values, as `pint` reads it, e.g. ``"eV"``.
+    NOMAD keeps the value in the corresponding SI unit."""
 
     records: str | None = None
     """The repeating NOMAD section `nomad_path` lies in, if any, e.g.
@@ -108,6 +108,14 @@ class ProviderProperty:
     """Values NOMAD stores where it has determined nothing, e.g.
     ``"unavailable"``; each is served as null. Filters and sorting still see
     NOMAD's value."""
+
+    def si_factor(self) -> float:
+        """The factor between a served value and NOMAD's value, which is in SI
+        units (served * factor = NOMAD's): ``1.602176634e-19`` for a property
+        in eV, ``1.0`` for one without a unit."""
+        if self.unit is None:
+            return 1.0
+        return _UNITS.Quantity(1, self.unit).to_base_units().magnitude
 
     def as_provider_field(self) -> dict[str, Any]:
         """The description optimade reads from ``provider_fields``."""
@@ -232,7 +240,7 @@ def create_database_app(
         nomad_api_url=nomad_api_url,
         nomad_api_token=nomad_api_token,
         filter_locked=spec.filter_locked,
-        si_factors={p.nomad_path: p.si_factor for p in properties},
+        si_factors={p.nomad_path: p.si_factor() for p in properties},
         record_sections={p.nomad_path: p.records for p in properties if p.records},
         unknown_values={p.nomad_path: p.unknown_values for p in properties},
     )
