@@ -2,6 +2,7 @@
 exposed as OPTIMADE `structures`."""
 
 from app.apps.calculations import ALIASES as CALCULATION_ALIASES
+from app.apps.calculations import PROVIDER_FIELDS
 from gateway.apps import OptimadeAppSpec
 
 #: Starts from the calculations mapping; override entries here where the
@@ -29,7 +30,7 @@ SPEC = OptimadeAppSpec(
         "cartesian_site_positions": "nsites",
         "species_at_sites": "nsites",
     },
-    provider_fields=["upload_id", "upload_create_time"],
+    provider_fields=PROVIDER_FIELDS,
     # Entries with a topology labelled as a metal-organic framework.
     filter_locked={"results.material.topology.label": "MOF"},
 )

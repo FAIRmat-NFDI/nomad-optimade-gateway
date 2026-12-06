@@ -62,6 +62,8 @@ class NomadGraphCollection(EntryCollection):
         nomad_api_token: str | None = None,
         session: Optional["requests.Session"] = None,
         filter_locked: dict[str, Any] | None = None,
+        record_sections: dict[str, str] | None = None,
+        unknown_values: dict[str, tuple[str, ...]] | None = None,
     ):
         """`config`: what optimade's `EntryCollection` reads (provider prefix
         and fields, page limits, ``validate_api_response``). `nomad_api_url`
@@ -69,7 +71,16 @@ class NomadGraphCollection(EntryCollection):
         `filter_locked`: NOMAD query criteria AND-ed with every request's
         filter, restricting which NOMAD entries this collection exposes (e.g.
         only metal-organic frameworks).
+        `record_sections`: NOMAD search quantity -> the repeating section it
+        lies in; such a quantity is served as a list, one item per section.
+        `unknown_values`: NOMAD search quantity -> the values that stand for
+        "not determined" in NOMAD; they are served as null.
         """
+        self.record_sections = record_sections or {}
+        self.unknown_values = {
+            path: values for path, values in (unknown_values or {}).items() if values
+        }
+
         super().__init__(
             resource_cls=resource_cls,
             resource_mapper=resource_mapper,
@@ -175,6 +186,25 @@ class NomadGraphCollection(EntryCollection):
             else:
                 flat[dotted] = value
         return flat
+
+    def _serve_properties(self, doc: dict[str, Any]) -> None:
+        """Rewrites, in a flattened search document, the quantities that are
+        not served as NOMAD returns them: those inside a repeating section
+        become one list per quantity, with `None` where a section lacks it,
+        and NOMAD's values for "not determined" become `None`.
+        """
+        for path, section in self.record_sections.items():
+            records = doc.get(section)
+            if records is None:
+                continue
+            key = path[len(section) + 1 :]
+            doc[path] = [self._flatten(record).get(key) for record in records]
+        for section in set(self.record_sections.values()):
+            doc.pop(section, None)
+
+        for path, values in self.unknown_values.items():
+            if doc.get(path) in values:
+                doc[path] = None
 
     def _fetch_archives(self, entry_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Fetches the `structure_original` archive section for the given page of
@@ -323,6 +353,8 @@ class NomadGraphCollection(EntryCollection):
 
         # NOMAD returns nested JSON; map_back's aliases match dotted keys.
         results = [self._flatten(doc) for doc in results]
+        for doc in results:
+            self._serve_properties(doc)
 
         requested_fields: set[str] = criteria.get("response_fields") or set()
 

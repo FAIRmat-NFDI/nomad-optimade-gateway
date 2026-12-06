@@ -1,6 +1,7 @@
 from typing import Any
 
 from lark import v_args
+from optimade.exceptions import BadRequest
 from optimade.filtertransformers.base_transformer import BaseTransformer, Quantity
 
 __all__ = ("NomadGraphTransformer",)
@@ -47,6 +48,15 @@ class NomadGraphTransformer(BaseTransformer):
     _MATCH_ALL = {"results.material.n_elements:gte": -1}
     _MATCH_NONE = {"results.material.n_elements:lt": -1}
 
+    # The same validation rejects a bound of zero on any field, so each such
+    # bound is replaced by the equivalent one at the nearest non-zero float.
+    _ZERO_BOUND = {
+        "gt": ("gte", 5e-324),
+        "gte": ("gt", -5e-324),
+        "lt": ("lte", -5e-324),
+        "lte": ("lt", 5e-324),
+    }
+
     def _field(self, quantity: str | Quantity) -> str:
         """Resolve a `property`-rule result (a `Quantity` or a passed-through
         string, e.g. for another provider's field) to a backend field name.
@@ -55,6 +65,15 @@ class NomadGraphTransformer(BaseTransformer):
             if self.mapper and quantity in self.mapper.RELATIONSHIP_ENTRY_TYPES:
                 raise NotImplementedError(
                     f"Unable to filter on relationships with type {quantity!r}"
+                )
+            # optimade takes the prefix to end at the second underscore, so an
+            # unknown property of a prefix that contains one ends up here.
+            if self.mapper and any(
+                quantity.startswith(f"_{prefix}_")
+                for prefix in self.mapper.SUPPORTED_PREFIXES
+            ):
+                raise BadRequest(
+                    detail=f"'{quantity}' is not a known or searchable quantity"
                 )
             return quantity
 
@@ -77,6 +96,8 @@ class NomadGraphTransformer(BaseTransformer):
         field = self._field(quantity)
         qualifier = self.operator_map.get(op)
         if qualifier:
+            if value == 0 and not isinstance(value, bool):
+                qualifier, value = self._ZERO_BOUND[qualifier]
             return {f"{field}:{qualifier}": value}
 
         if op in ("=", ""):
@@ -129,6 +150,13 @@ class NomadGraphTransformer(BaseTransformer):
     def __default__(self, data: Any, children: Any, meta: Any) -> Any:
         """Default behaviour for rules that only replace one symbol with another."""
         return children[0]
+
+    def bool(self, args: list) -> Any:
+        """bool: ( "TRUE" | "FALSE" )"""
+        raise NotImplementedError(
+            "Comparisons with TRUE and FALSE are not supported: the parse tree "
+            "of optimade's filter grammar does not keep which of the two was given."
+        )
 
     def expression(self, args: list) -> Any:
         """expression: expression_clause ( OR expression_clause )*"""

@@ -9,7 +9,9 @@ declaratively in an `OptimadeAppSpec`:
 
 * the OPTIMADE -> NOMAD field mapping (``aliases``, ``length_aliases``,
   ``provider_fields``), read by the per-app `StructureMapper` (the *strategy*
-  the shared `NomadGraphTransformer` uses to resolve field names),
+  the shared `NomadGraphTransformer` uses to resolve field names); each
+  provider field is a `ProviderProperty`, a NOMAD search quantity served
+  under the database's prefix,
 * a ``filter_locked`` restricting which NOMAD entries the database exposes,
 * the ``provider`` fields, ``license`` and page limits reported or applied by
   the database; the ``implementation`` is shared by all databases.
@@ -53,7 +55,7 @@ class _OptimadeConfig:
     provider: Provider
     aliases: dict[str, dict[str, str]]
     length_aliases: dict[str, dict[str, str]]
-    provider_fields: dict[str, list[str]]
+    provider_fields: dict[str, list[dict[str, Any]]]
     page_limit: int
     page_limit_max: int
     validate_api_response: bool = True
@@ -62,9 +64,59 @@ class _OptimadeConfig:
 __all__ = (
     "SCHEMA_URL",
     "OptimadeAppSpec",
+    "ProviderProperty",
     "create_database_app",
     "database_provider",
 )
+
+
+@dataclass(frozen=True)
+class ProviderProperty:
+    """A NOMAD search quantity served as the database-provider-specific
+    property ``_<prefix>_<name>``, described in ``/info/structures``."""
+
+    name: str
+    """The property's name without the prefix, e.g. ``"band_gap"``."""
+
+    nomad_path: str
+    """The NOMAD search quantity, e.g.
+    ``"results.properties.electronic.band_gap.value"``."""
+
+    type: str
+    """The OPTIMADE data type: ``"string"``, ``"integer"``, ``"float"``,
+    ``"boolean"`` or ``"list"``."""
+
+    description: str
+
+    unit: str | None = None
+    """The unit of the values, which are served as NOMAD keeps them, i.e. in
+    SI units: e.g. ``"J"``."""
+
+    records: str | None = None
+    """The repeating NOMAD section `nomad_path` lies in, if any, e.g.
+    ``"results.properties.electronic.band_gap"``. The property is then a
+    list with one item per section; properties of the same section share
+    their order."""
+
+    sortable: bool = False
+    """Whether NOMAD can order a search by `nomad_path`."""
+
+    unknown_values: tuple[str, ...] = ()
+    """Values NOMAD stores where it has determined nothing, e.g.
+    ``"unavailable"``; each is served as null. Filters and sorting still see
+    NOMAD's value."""
+
+    def as_provider_field(self) -> dict[str, Any]:
+        """The description optimade reads from ``provider_fields``."""
+        described: dict[str, Any] = {
+            "name": self.name,
+            "type": self.type,
+            "description": self.description,
+            "sortable": self.sortable,
+        }
+        if self.unit is not None:
+            described["unit"] = self.unit
+        return described
 
 
 @dataclass(frozen=True)
@@ -84,7 +136,9 @@ class OptimadeAppSpec:
 
     length_aliases: dict[str, str] = field(default_factory=dict)
 
-    provider_fields: list[str] = field(default_factory=list)
+    provider_fields: list[ProviderProperty] = field(default_factory=list)
+    """NOMAD search quantities served and filtered as ``_<prefix>_<name>``,
+    and described in ``/info/structures``."""
 
     filter_locked: dict[str, Any] | None = None
     """NOMAD query criteria AND-ed with every request's filter."""
@@ -151,11 +205,19 @@ def create_database_app(
     ):
         app.add_exception_handler(exception, handler)
 
+    properties = spec.provider_fields
     optimade_config = _OptimadeConfig(
         provider=provider,
-        aliases={"structures": dict(spec.aliases)},
+        # optimade resolves ``_<prefix>_<name>`` to ``<name>`` only, so each
+        # property's NOMAD path is an alias of its prefixed name.
+        aliases={
+            "structures": {
+                **spec.aliases,
+                **{f"_{provider.prefix}_{p.name}": p.nomad_path for p in properties},
+            }
+        },
         length_aliases={"structures": dict(spec.length_aliases)},
-        provider_fields={"structures": list(spec.provider_fields)},
+        provider_fields={"structures": [p.as_provider_field() for p in properties]},
         page_limit=spec.page_limit,
         page_limit_max=spec.page_limit_max,
     )
@@ -167,6 +229,8 @@ def create_database_app(
         nomad_api_url=nomad_api_url,
         nomad_api_token=nomad_api_token,
         filter_locked=spec.filter_locked,
+        record_sections={p.nomad_path: p.records for p in properties if p.records},
+        unknown_values={p.nomad_path: p.unknown_values for p in properties},
     )
 
     endpoints = {
@@ -182,6 +246,7 @@ def create_database_app(
             base_url=base_url,
             entry_types=["references", "structures"],
             license=str(AnyHttpUrl(spec.license)) if spec.license else None,
+            config=optimade_config,
             **reported,
             schema=SCHEMA_URL,
         ),

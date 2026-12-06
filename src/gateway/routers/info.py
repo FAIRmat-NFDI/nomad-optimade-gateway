@@ -9,6 +9,8 @@ else the responses report, as arguments: the routes read nothing from
 ``/info/files``.
 """
 
+from typing import Any
+
 from fastapi import APIRouter, Request
 from fastapi.exceptions import StarletteHTTPException
 from optimade import __api_version__
@@ -36,6 +38,7 @@ def create_router(
     base_url: str,
     entry_types: list[str],
     license: str | None,
+    config: Any,
     provider: Provider,
     implementation: Implementation,
     schema: str,
@@ -43,7 +46,8 @@ def create_router(
     """A router serving the ``/info`` of a database at `base_url` that serves
     `entry_types` (each must have an info schema), under the data `license`
     (a URL; an ``https://spdx.org/licenses/<id>`` one also lists ``<id>`` in
-    ``available_licenses``)."""
+    ``available_licenses``). `config` is what optimade reads the described
+    provider-specific properties from (``provider_fields``)."""
     unknown = set(entry_types) - set(ENTRY_INFO_SCHEMAS)
     if unknown:
         raise ValueError(f"No info schema for entry types {sorted(unknown)}.")
@@ -111,10 +115,11 @@ def create_router(
                 ),
             )
         entry_schema = ENTRY_INFO_SCHEMAS[entry]
-        # Without a config: the gateway has no dict-described provider fields,
-        # the only thing optimade would read from it here.
         properties = retrieve_queryable_properties(
-            entry_schema, {"id", "type", "attributes"}, entry_type=entry
+            entry_schema,
+            {"id", "type", "attributes"},
+            entry_type=entry,
+            config=config,
         )
         output_fields_by_format = {"json": list(properties)}
         return EntryInfoResponse(
