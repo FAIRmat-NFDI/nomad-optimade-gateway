@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 import requests
 from optimade.models import EntryResource
+from optimade.models.utils import CHEMICAL_SYMBOLS
 from optimade.server.entry_collections import EntryCollection, PaginationMechanism
 from optimade.server.logger import get_logger
 from optimade.server.mappers import BaseResourceMapper
@@ -16,13 +17,18 @@ _METER_TO_ANGSTROM = 1e10
 
 _SPECIES_LABEL_RE = re.compile(r"([A-Z][a-z]?)")
 
-_ARCHIVE_REQUIRED = {
-    "results": {"properties": {"structures": {"structure_original": "*"}}}
+_ATOMS_REQUIRED = {
+    "positions": "*",
+    "labels": "*",
+    "lattice_vectors": "*",
+    "periodic": "*",
 }
 
-# OPTIMADE fields whose values exist only in the archive's
-# `results.properties.structures.structure_original` section: they carry no
-# Elasticsearch annotation in NOMAD's `results.py`, so they are not search
+# The search quantity that tells which of an entry's systems is served.
+_WORKFLOW_NAME = "results.method.workflow_name"
+
+# OPTIMADE fields whose values exist only in the archive, in the atoms of one
+# of the entry's systems (`run[0].system[i].atoms`): they are not search
 # quantities and cannot be aliased (an alias would push them into
 # `required.include` and 422 the whole search). They are served through a
 # second Graph API fetch instead.
@@ -213,10 +219,20 @@ class NomadGraphCollection(EntryCollection):
                 flat[dotted] = value
         return flat
 
-    def _fetch_archives(self, entry_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """Fetches the `structure_original` archive section for the given page of
-        entries in one Graph API call (`entries` by id). Returns entry_id ->
-        `structure_original` dict (empty when an entry has no such section).
+    @staticmethod
+    def _default_frame(workflow_name: str | None) -> int:
+        """The index in `run[0].system` of the system served as the entry's
+        structure: the first one for molecular dynamics (the starting
+        configuration), the last one otherwise (for a geometry optimisation,
+        the relaxed structure)."""
+        molecular_dynamics = ("MolecularDynamics", "molecular_dynamics")
+        return 0 if workflow_name in molecular_dynamics else -1
+
+    def _fetch_archives(self, frames: dict[str, int]) -> dict[str, dict[str, Any]]:
+        """Fetches the atoms of one system per entry (`run[0].system[i].atoms`,
+        with `frames` giving entry_id -> `i`) for the given page of entries in
+        one Graph API call (`entries` by id). Returns entry_id -> atoms dict
+        (empty when an entry has no system).
 
         NOMAD's `/entries/archive/query` returns the same sections, but is
         rate-limited in production (one connection in flight, a new one every
@@ -226,7 +242,12 @@ class NomadGraphCollection(EntryCollection):
             "graph/query",
             {
                 "entries": {
-                    entry_id: {"archive": _ARCHIVE_REQUIRED} for entry_id in entry_ids
+                    entry_id: {
+                        "archive": {
+                            "run[0]": {f"system[{frame}]": {"atoms": _ATOMS_REQUIRED}}
+                        }
+                    }
+                    for entry_id, frame in frames.items()
                 }
             },
             timeout=60,
@@ -234,14 +255,11 @@ class NomadGraphCollection(EntryCollection):
 
         archives: dict[str, dict[str, Any]] = {}
         for entry_id, entry in entries.items():
-            structure = (
-                (entry.get("archive") or {})
-                .get("results", {})
-                .get("properties", {})
-                .get("structures", {})
-                .get("structure_original", {})
-            )
-            archives[entry_id] = structure or {}
+            run = (entry.get("archive") or {}).get("run") or [{}]
+            # NOMAD answers with the list of systems, holding `None` for those
+            # not asked for, so the system sits at the index it was asked at.
+            system = run[0].get("system") or [{}]
+            archives[entry_id] = system[frames[entry_id]].get("atoms") or {}
         return archives
 
     def _augment_from_archive(
@@ -251,45 +269,67 @@ class NomadGraphCollection(EntryCollection):
         under their bare OPTIMADE names (no alias exists for them, so
         `map_back()` passes them through into `attributes` unchanged).
         """
-        entry_ids = [doc["entry_id"] for doc in results if doc.get("entry_id")]
-        if not entry_ids:
+        frames = {
+            doc["entry_id"]: self._default_frame(doc.get(_WORKFLOW_NAME))
+            for doc in results
+            if doc.get("entry_id")
+        }
+        if not frames:
             return
-        archives = self._fetch_archives(entry_ids)
+        archives = self._fetch_archives(frames)
 
         ratios_key = self.resource_mapper.get_backend_field("elements_ratios")
 
         for doc in results:
-            structure = archives.get(doc.get("entry_id"), {})
+            atoms = archives.get(doc.get("entry_id"), {})
 
             # Archives store SI units; OPTIMADE structures use angstrom.
-            for field in ("lattice_vectors", "cartesian_site_positions"):
-                value = structure.get(field)
+            for field, key in (
+                ("lattice_vectors", "lattice_vectors"),
+                ("cartesian_site_positions", "positions"),
+            ):
+                value = atoms.get(key)
                 if field in requested_fields and value is not None:
                     doc[field] = [
                         [coord * _METER_TO_ANGSTROM for coord in row] for row in value
                     ]
 
-            for field in ("species_at_sites", "dimension_types"):
-                if field in requested_fields and structure.get(field) is not None:
-                    doc[field] = structure[field]
+            labels = atoms.get("labels")
+            if "species_at_sites" in requested_fields and labels is not None:
+                doc["species_at_sites"] = labels
 
-            if "species" in requested_fields and structure.get("species"):
-                doc["species"] = [
-                    {
-                        key: sp[key]
-                        for key in ("name", "chemical_symbols", "concentration")
-                        if key in sp
-                    }
-                    for sp in structure["species"]
-                ]
+            periodic = atoms.get("periodic")
+            if "dimension_types" in requested_fields and periodic is not None:
+                doc["dimension_types"] = [int(value) for value in periodic]
+
+            if "species" in requested_fields and labels:
+                doc["species"] = self._species(labels)
 
             if "elements_ratios" in requested_fields:
-                ratios = self._elements_ratios(structure.get("species_at_sites"))
+                ratios = self._elements_ratios(labels)
                 if ratios is not None:
                     # Overwrite the aliased backend key: the raw
                     # `atomic_fraction` list retrieved via the search index has
                     # no guaranteed ordering relative to `elements`.
                     doc[ratios_key] = ratios
+
+    @staticmethod
+    def _species(labels: list[str]) -> list[dict[str, Any]]:
+        """One OPTIMADE species per distinct site label, in order of first
+        appearance. Its chemical symbol is the element the label starts with,
+        or "X" when it starts with none."""
+        species = []
+        for label in dict.fromkeys(labels):
+            match = _SPECIES_LABEL_RE.match(label)
+            symbol = match.group(1) if match else None
+            species.append(
+                {
+                    "name": label,
+                    "chemical_symbols": [symbol if symbol in CHEMICAL_SYMBOLS else "X"],
+                    "concentration": [1.0],
+                }
+            )
+        return species
 
     @staticmethod
     def _elements_ratios(species_at_sites: list[str] | None) -> list[float] | None:
@@ -353,7 +393,7 @@ class NomadGraphCollection(EntryCollection):
                 "owner": "public",
                 "query": query,
                 "pagination": pagination,
-                "required": {"include": all_aliased_fields},
+                "required": {"include": [*all_aliased_fields, _WORKFLOW_NAME]},
             }
         )
 
@@ -369,6 +409,8 @@ class NomadGraphCollection(EntryCollection):
             _ARCHIVE_ONLY_FIELDS | _ARCHIVE_COMPUTED_FIELDS
         ):
             self._augment_from_archive(results, requested_fields)
+        for doc in results:
+            doc.pop(_WORKFLOW_NAME, None)
 
         if "structure_features" in requested_fields:
             # No NOMAD equivalent exists; NOMAD's own embedded OPTIMADE
