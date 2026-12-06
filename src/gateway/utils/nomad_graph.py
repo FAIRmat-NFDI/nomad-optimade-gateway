@@ -62,6 +62,7 @@ class NomadGraphCollection(EntryCollection):
         nomad_api_token: str | None = None,
         session: Optional["requests.Session"] = None,
         filter_locked: dict[str, Any] | None = None,
+        si_factors: dict[str, float] | None = None,
         record_sections: dict[str, str] | None = None,
         unknown_values: dict[str, tuple[str, ...]] | None = None,
     ):
@@ -70,12 +71,17 @@ class NomadGraphCollection(EntryCollection):
         (with an optional bearer `nomad_api_token`): the NOMAD API queried.
         `filter_locked`: NOMAD query criteria AND-ed with every request's
         filter, restricting which NOMAD entries this collection exposes (e.g.
-        only metal-organic frameworks).
+        only metal-organic frameworks). `si_factors`: NOMAD search quantity ->
+        the factor between the value served and NOMAD's SI value (served *
+        factor = NOMAD's), for quantities served in another unit.
         `record_sections`: NOMAD search quantity -> the repeating section it
         lies in; such a quantity is served as a list, one item per section.
         `unknown_values`: NOMAD search quantity -> the values that stand for
         "not determined" in NOMAD; they are served as null.
         """
+        self.si_factors = {
+            path: factor for path, factor in (si_factors or {}).items() if factor != 1.0
+        }
         self.record_sections = record_sections or {}
         self.unknown_values = {
             path: values for path, values in (unknown_values or {}).items() if values
@@ -84,7 +90,9 @@ class NomadGraphCollection(EntryCollection):
         super().__init__(
             resource_cls=resource_cls,
             resource_mapper=resource_mapper,
-            transformer=NomadGraphTransformer(mapper=resource_mapper),
+            transformer=NomadGraphTransformer(
+                mapper=resource_mapper, si_factors=self.si_factors
+            ),
             config=config,
         )
 
@@ -191,7 +199,8 @@ class NomadGraphCollection(EntryCollection):
         """Rewrites, in a flattened search document, the quantities that are
         not served as NOMAD returns them: those inside a repeating section
         become one list per quantity, with `None` where a section lacks it,
-        and NOMAD's values for "not determined" become `None`.
+        those served in another unit are converted from SI, and NOMAD's values
+        for "not determined" become `None`.
         """
         for path, section in self.record_sections.items():
             records = doc.get(section)
@@ -201,6 +210,13 @@ class NomadGraphCollection(EntryCollection):
             doc[path] = [self._flatten(record).get(key) for record in records]
         for section in set(self.record_sections.values()):
             doc.pop(section, None)
+
+        for path, factor in self.si_factors.items():
+            value = doc.get(path)
+            if isinstance(value, list):
+                doc[path] = [None if item is None else item / factor for item in value]
+            elif value is not None:
+                doc[path] = value / factor
 
         for path, values in self.unknown_values.items():
             if doc.get(path) in values:

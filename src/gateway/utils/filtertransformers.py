@@ -3,6 +3,7 @@ from typing import Any
 from lark import v_args
 from optimade.exceptions import BadRequest
 from optimade.filtertransformers.base_transformer import BaseTransformer, Quantity
+from optimade.server.mappers import BaseResourceMapper
 
 __all__ = ("NomadGraphTransformer",)
 
@@ -57,6 +58,17 @@ class NomadGraphTransformer(BaseTransformer):
         "lte": ("lt", 5e-324),
     }
 
+    def __init__(
+        self,
+        mapper: BaseResourceMapper | None = None,
+        si_factors: dict[str, float] | None = None,
+    ):
+        """`si_factors`: backend field -> the factor that turns a filter value
+        into the SI value NOMAD searches on, for fields served in another unit.
+        """
+        super().__init__(mapper=mapper)
+        self.si_factors = si_factors or {}
+
     def _field(self, quantity: str | Quantity) -> str:
         """Resolve a `property`-rule result (a `Quantity` or a passed-through
         string, e.g. for another provider's field) to a backend field name.
@@ -83,6 +95,13 @@ class NomadGraphTransformer(BaseTransformer):
     def _quantity_name(quantity: Quantity | str) -> str:
         return quantity if isinstance(quantity, str) else quantity.name
 
+    def _to_si(self, field: str, value: Any) -> Any:
+        """A filter value on `field` in the unit NOMAD searches on."""
+        factor = self.si_factors.get(field, 1.0)
+        if factor == 1.0 or isinstance(value, (bool, str)):
+            return value
+        return value * factor
+
     def _query_op(
         self, quantity: Quantity | str, op: str, value: Any
     ) -> dict[str, Any]:
@@ -94,6 +113,7 @@ class NomadGraphTransformer(BaseTransformer):
             return dict(self._MATCH_ALL if op == "!=" else self._MATCH_NONE)
 
         field = self._field(quantity)
+        value = self._to_si(field, value)
         qualifier = self.operator_map.get(op)
         if qualifier:
             if value == 0 and not isinstance(value, bool):
@@ -133,7 +153,7 @@ class NomadGraphTransformer(BaseTransformer):
                 raise NotImplementedError(
                     f"{op} does not support comparison operators on individual values."
                 )
-            plain_values = [value for _, value in values]
+            plain_values = [self._to_si(field, value) for _, value in values]
             if op == "HAS ALL":
                 # A bare list with no qualifier is treated as `all` by NOMAD's
                 # own query validation (`_validate_criteria_value`).

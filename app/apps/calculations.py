@@ -105,20 +105,22 @@ PROVIDER_FIELDS = [
         nomad_path="results.properties.structures.structure_original.cell_volume",
         type="float",
         description="The volume of the cell of the structure as it was "
-        "calculated, in cubic meter.",
-        unit="m^3",
+        "calculated, in cubic angstrom.",
+        unit="angstrom^3",
+        si_factor=1e-30,
         sortable=True,
     ),
     ProviderProperty(
         name="band_gap",
         nomad_path="results.properties.electronic.band_gap.value",
         type="list",
-        description="The electronic band gaps of the entry in joule, one item "
+        description="The electronic band gaps of the entry in eV, one item "
         "per band-gap record. An entry holds one record per spin channel of "
         "each calculation it combines; `band_gap_spin_channel` gives the "
         "spin channel of each item, in the same order. A value of 0 is a "
         "vanishing band gap; null means that no band gap was determined.",
-        unit="J",
+        unit="eV",
+        si_factor=1.602176634e-19,
         records="results.properties.electronic.band_gap",
     ),
     ProviderProperty(

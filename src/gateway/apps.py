@@ -89,8 +89,11 @@ class ProviderProperty:
     description: str
 
     unit: str | None = None
-    """The unit of the values, which are served as NOMAD keeps them, i.e. in
-    SI units: e.g. ``"J"``."""
+    """The unit of the served values, e.g. ``"eV"``."""
+
+    si_factor: float = 1.0
+    """A served value times this factor is NOMAD's value, which is in SI
+    units: ``1.602176634e-19`` for a property in eV that NOMAD keeps in joule."""
 
     records: str | None = None
     """The repeating NOMAD section `nomad_path` lies in, if any, e.g.
@@ -229,6 +232,7 @@ def create_database_app(
         nomad_api_url=nomad_api_url,
         nomad_api_token=nomad_api_token,
         filter_locked=spec.filter_locked,
+        si_factors={p.nomad_path: p.si_factor for p in properties},
         record_sections={p.nomad_path: p.records for p in properties if p.records},
         unknown_values={p.nomad_path: p.unknown_values for p in properties},
     )
