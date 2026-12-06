@@ -9,6 +9,7 @@ from optimade.server.logger import get_logger
 from optimade.server.mappers import BaseResourceMapper
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
 
+from gateway.exceptions import BadGateway, GatewayTimeout, TooManyRequests
 from gateway.utils.filtertransformers import NomadGraphTransformer
 
 _METER_TO_ANGSTROM = 1e10
@@ -127,6 +128,44 @@ class NomadGraphCollection(EntryCollection):
             return dict(self.filter_locked)
         return {"and": [self.filter_locked, query]}
 
+    def _post(self, path: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """POSTs `body` to the NOMAD API at `path` and returns the decoded answer.
+
+        Raises:
+            GatewayTimeout: NOMAD did not answer within `timeout` seconds, or
+                answered 504.
+            TooManyRequests: NOMAD answered 429; its `Retry-After` header, if
+                any, is passed on.
+            BadGateway: NOMAD could not be reached, or answered with another
+                server error (5xx).
+            requests.HTTPError: NOMAD rejected the request (4xx other than
+                429): an error in the request this gateway built.
+        """
+        try:
+            response = self.session.post(
+                f"{self.nomad_api_url}/{path}", json=body, timeout=timeout
+            )
+        except requests.Timeout as exc:
+            raise GatewayTimeout(
+                detail=f"NOMAD did not answer within {timeout} s."
+            ) from exc
+        except requests.ConnectionError as exc:
+            raise BadGateway(detail="NOMAD could not be reached.") from exc
+
+        status = response.status_code
+        if status == 429:
+            retry_after = response.headers.get("Retry-After")
+            raise TooManyRequests(
+                detail="NOMAD's rate limit was exceeded.",
+                headers={"Retry-After": retry_after} if retry_after else None,
+            )
+        if status == 504:
+            raise GatewayTimeout(detail="NOMAD answered 504 Gateway Timeout.")
+        if status >= 500:
+            raise BadGateway(detail=f"NOMAD answered {status}.")
+        response.raise_for_status()
+        return response.json()
+
     def _graph_search(self, metadata_query: dict[str, Any]) -> dict[str, Any]:
         """POSTs a `search`-rooted request to NOMAD's Graph API and returns the
         `search` node of the response: a dict mapping matched `entry_id`s to their
@@ -134,9 +173,9 @@ class NomadGraphCollection(EntryCollection):
         response metadata (including `pagination`) - confirmed against a live
         NOMAD instance, not assumed.
         """
-        response = self.session.post(
-            f"{self.nomad_api_url}/graph/query",
-            json={
+        return self._post(
+            "graph/query",
+            {
                 "search": {
                     "m_request": {"query": metadata_query},
                     # Without a request for each matched entry ("*"), NOMAD
@@ -145,9 +184,7 @@ class NomadGraphCollection(EntryCollection):
                 }
             },
             timeout=30,
-        )
-        response.raise_for_status()
-        return response.json()["search"]
+        )["search"]
 
     @staticmethod
     def _split_search_response(
@@ -185,19 +222,18 @@ class NomadGraphCollection(EntryCollection):
         rate-limited in production (one connection in flight, a new one every
         5 seconds): requests through it timed out or failed with 429.
         """
-        response = self.session.post(
-            f"{self.nomad_api_url}/graph/query",
-            json={
+        entries = self._post(
+            "graph/query",
+            {
                 "entries": {
                     entry_id: {"archive": _ARCHIVE_REQUIRED} for entry_id in entry_ids
                 }
             },
             timeout=60,
-        )
-        response.raise_for_status()
+        )["entries"]
 
         archives: dict[str, dict[str, Any]] = {}
-        for entry_id, entry in response.json()["entries"].items():
+        for entry_id, entry in entries.items():
             structure = (
                 (entry.get("archive") or {})
                 .get("results", {})

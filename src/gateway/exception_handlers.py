@@ -79,6 +79,7 @@ def create_exception_handlers(
         return JSONAPIResponse(
             status_code=status_code,
             content=jsonable_encoder(response, exclude_unset=True),
+            headers=getattr(exc, "headers", None),
         )
 
     def validation_error(request: Request, exc: ValidationError) -> JSONAPIResponse:
