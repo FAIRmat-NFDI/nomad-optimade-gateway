@@ -49,15 +49,6 @@ class NomadGraphTransformer(BaseTransformer):
     _MATCH_ALL = {"results.material.n_elements:gte": -1}
     _MATCH_NONE = {"results.material.n_elements:lt": -1}
 
-    # The same validation rejects a bound of zero on any field, so each such
-    # bound is replaced by the equivalent one at the nearest non-zero float.
-    _ZERO_BOUND = {
-        "gt": ("gte", 5e-324),
-        "gte": ("gt", -5e-324),
-        "lt": ("lte", -5e-324),
-        "lte": ("lt", 5e-324),
-    }
-
     def __init__(
         self,
         mapper: BaseResourceMapper | None = None,
@@ -117,7 +108,10 @@ class NomadGraphTransformer(BaseTransformer):
         qualifier = self.operator_map.get(op)
         if qualifier:
             if value == 0 and not isinstance(value, bool):
-                qualifier, value = self._ZERO_BOUND[qualifier]
+                # NOMAD's `Range` validation takes a numeric 0 for "no bound"
+                # (fixed in nomad-FAIR 7f528461, not deployed yet); the
+                # string passes it and Elasticsearch reads it as a number.
+                value = "0"
             return {f"{field}:{qualifier}": value}
 
         if op in ("=", ""):
