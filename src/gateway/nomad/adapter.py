@@ -17,6 +17,7 @@ from typing import Any
 import requests
 from fastapi import Request
 from optimade.exceptions import BadRequest, Forbidden, NotFound
+from optimade.models.utils import CHEMICAL_SYMBOLS
 from optimade.server.query_params import EntryListingQueryParams, SingleEntryQueryParams
 from optimade.warnings import (
     QueryParamNotUsed,
@@ -24,9 +25,10 @@ from optimade.warnings import (
     UnknownProviderQueryParameter,
 )
 
+from gateway.exceptions import BadGateway, GatewayTimeout, TooManyRequests
 from gateway.nomad.filters import NomadFilters
 
-__all__ = ("ARCHIVE_FIELDS", "NomadAdapter")
+__all__ = ("ARCHIVE_FIELDS", "WORKFLOW_NAME", "NomadAdapter")
 
 ARCHIVE_FIELDS = frozenset(
     {
@@ -38,7 +40,21 @@ ARCHIVE_FIELDS = frozenset(
         "elements_ratios",
     }
 )
-"""The default `NomadAdapter.archive_fields`."""
+"""The default `NomadAdapter.archive_fields`: taken from the atoms of one of
+an entry's systems (``run[0].system[i].atoms``), which are not search
+quantities."""
+
+WORKFLOW_NAME = "results.method.workflow_name"
+"""The search quantity that tells which of an entry's systems is served (see
+`NomadAdapter.default_frame`)."""
+
+ATOMS_REQUIRED = {
+    "positions": "*",
+    "labels": "*",
+    "lattice_vectors": "*",
+    "periodic": "*",
+}
+"""The atoms quantities `NomadAdapter.fetch_archives` asks for."""
 
 TOP_LEVEL_FIELDS = frozenset({"id", "type", "relationships", "links"})
 """Fields of a resource outside its ``attributes``; always returned."""
@@ -114,16 +130,27 @@ class NomadAdapter:
         fields = self.requested_fields(params)
         limit, offset = self.page(request, params)
 
+        archive = bool(fields & self.archive_fields)
+        include = self.filters.backend_fields(fields | {"id"})
+        if archive:
+            include.append(WORKFLOW_NAME)
+
         docs, total = self.search(
             self.filters.to_query(getattr(params, "filter", None)),
             limit=limit,
             offset=offset,
             sort=self.sort(params),
-            include=self.filters.backend_fields(fields | {"id"}),
+            include=include,
         )
-        resources = [self.to_structure(self.flatten(doc)) for doc in docs]
-        if resources and fields & self.archive_fields:
-            self.add_archive_fields(resources, fields)
+        docs = [self.flatten(doc) for doc in docs]
+        resources = [self.to_structure(doc) for doc in docs]
+        if resources and archive:
+            frames = {
+                resource["id"]: self.default_frame(doc.get(WORKFLOW_NAME))
+                for resource, doc in zip(resources, docs)
+                if resource["id"]
+            }
+            self.add_archive_fields(resources, fields, frames)
         resources = [self.select_fields(r, fields) for r in resources]
 
         data_returned = total if total is not None else len(resources)
@@ -279,6 +306,44 @@ class NomadAdapter:
 
     # ---- NOMAD ----
 
+    def post(self, path: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """POST `body` to the NOMAD API at `path` and return the decoded answer.
+
+        Raises:
+            GatewayTimeout: NOMAD did not answer within `timeout` seconds, or
+                answered 504.
+            TooManyRequests: NOMAD answered 429; its ``Retry-After`` header, if
+                any, is passed on.
+            BadGateway: NOMAD could not be reached, or answered with another
+                server error (5xx).
+            requests.HTTPError: NOMAD rejected the request (4xx other than
+                429): an error in the request the gateway built (500).
+        """
+        try:
+            response = self.session.post(
+                f"{self.nomad_api_url}/{path}", json=body, timeout=timeout
+            )
+        except requests.Timeout as exc:
+            raise GatewayTimeout(
+                detail=f"NOMAD did not answer within {timeout} s."
+            ) from exc
+        except requests.ConnectionError as exc:
+            raise BadGateway(detail="NOMAD could not be reached.") from exc
+
+        status = response.status_code
+        if status == 429:
+            retry_after = response.headers.get("Retry-After")
+            raise TooManyRequests(
+                detail="NOMAD's rate limit was exceeded.",
+                headers={"Retry-After": retry_after} if retry_after else None,
+            )
+        if status == 504:
+            raise GatewayTimeout(detail="NOMAD answered 504 Gateway Timeout.")
+        if status >= 500:
+            raise BadGateway(detail=f"NOMAD answered {status}.")
+        response.raise_for_status()
+        return response.json()
+
     def search(
         self,
         query: dict[str, Any],
@@ -301,9 +366,10 @@ class NomadAdapter:
             # quantities, so only mapped fields are asked for.
             "required": {"include": include},
         }
-        response = self.session.post(
-            f"{self.nomad_api_url}/graph/query",
-            json={
+        # The matched entries by `entry_id`, plus the response's metadata.
+        result = self.post(
+            "graph/query",
+            {
                 "search": {
                     "m_request": {"query": metadata_query},
                     # Without a request for each matched entry ("*"), NOMAD
@@ -312,45 +378,50 @@ class NomadAdapter:
                 }
             },
             timeout=30,
-        )
-        response.raise_for_status()
-        # The matched entries by `entry_id`, plus the response's metadata.
-        result = response.json()["search"]
+        )["search"]
         m_response = result.pop("m_response", {})
         return list(result.values()), m_response.get("pagination", {}).get("total")
 
-    def fetch_archives(self, entry_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """The ``structure_original`` archive section of each of `entry_ids`
-        (empty when an entry has none), in one ``/entries/archive/query``
-        call."""
-        if not entry_ids:
+    @staticmethod
+    def default_frame(workflow_name: str | None) -> int:
+        """The index in ``run[0].system`` of the system served as an entry's
+        structure: the first one for molecular dynamics (the starting
+        configuration), the last one otherwise (for a geometry optimisation,
+        the relaxed structure)."""
+        return 0 if workflow_name in ("MolecularDynamics", "molecular_dynamics") else -1
+
+    def fetch_archives(self, frames: dict[str, int]) -> dict[str, dict[str, Any]]:
+        """The atoms of one system per entry (``run[0].system[i].atoms``, with
+        `frames` giving entry id -> ``i``; empty when an entry has no system),
+        in one Graph API call (``entries`` by id).
+
+        NOMAD's ``/entries/archive/query`` returns the same sections, but is
+        rate-limited in production (one connection in flight, a new one every
+        5 seconds): requests through it timed out or failed with 429."""
+        if not frames:
             return {}
-        response = self.session.post(
-            f"{self.nomad_api_url}/entries/archive/query",
-            json={
-                "owner": "public",
-                "query": {"entry_id:any": entry_ids},
-                "pagination": {"page_size": len(entry_ids)},
-                "required": {
-                    "results": {
-                        "properties": {"structures": {"structure_original": "*"}}
+        entries = self.post(
+            "graph/query",
+            {
+                "entries": {
+                    entry_id: {
+                        "archive": {
+                            "run[0]": {f"system[{frame}]": {"atoms": ATOMS_REQUIRED}}
+                        }
                     }
-                },
+                    for entry_id, frame in frames.items()
+                }
             },
             timeout=60,
-        )
-        response.raise_for_status()
+        )["entries"]
 
         archives: dict[str, dict[str, Any]] = {}
-        for item in response.json().get("data", []):
-            structure = (
-                (item.get("archive") or {})
-                .get("results", {})
-                .get("properties", {})
-                .get("structures", {})
-                .get("structure_original", {})
-            )
-            archives[item["entry_id"]] = structure or {}
+        for entry_id, entry in entries.items():
+            run = (entry.get("archive") or {}).get("run") or [{}]
+            # NOMAD answers with the list of systems, holding `None` for those
+            # not asked for, so the system sits at the index it was asked at.
+            systems = run[0].get("system") or [{}]
+            archives[entry_id] = (systems[frames[entry_id]] or {}).get("atoms") or {}
         return archives
 
     # ---- Structure mapping ----
@@ -390,44 +461,65 @@ class NomadAdapter:
         return {"id": values.get("id"), "type": "structures", "attributes": attributes}
 
     def add_archive_fields(
-        self, structures: list[dict[str, Any]], fields: set[str]
+        self,
+        structures: list[dict[str, Any]],
+        fields: set[str],
+        frames: dict[str, int],
     ) -> None:
-        """Set the requested `fields` that only NOMAD's archive has (its
-        ``structure_original`` section, see `fetch_archives`) on `structures`,
-        fetched for all of them in one request."""
-        archives = self.fetch_archives([s["id"] for s in structures if s["id"]])
+        """Set the requested `fields` that only NOMAD's archive has on
+        `structures`: from the atoms of the system `frames` names for each
+        (see `fetch_archives`), fetched for all of them in one request."""
+        archives = self.fetch_archives(frames)
         for resource in structures:
-            structure = archives.get(resource["id"], {})
+            atoms = archives.get(resource["id"], {})
             attributes = resource["attributes"]
 
             # Archives store SI units; OPTIMADE structures use angstrom.
-            for name in ("lattice_vectors", "cartesian_site_positions"):
-                value = structure.get(name)
+            for name, key in (
+                ("lattice_vectors", "lattice_vectors"),
+                ("cartesian_site_positions", "positions"),
+            ):
+                value = atoms.get(key)
                 if name in fields and value is not None:
                     attributes[name] = [
                         [coord * _METER_TO_ANGSTROM for coord in row] for row in value
                     ]
 
-            for name in ("species_at_sites", "dimension_types"):
-                if name in fields and structure.get(name) is not None:
-                    attributes[name] = structure[name]
+            labels = atoms.get("labels")
+            if "species_at_sites" in fields and labels is not None:
+                attributes["species_at_sites"] = labels
 
-            if "species" in fields and structure.get("species"):
-                attributes["species"] = [
-                    {
-                        key: sp[key]
-                        for key in ("name", "chemical_symbols", "concentration")
-                        if key in sp
-                    }
-                    for sp in structure["species"]
-                ]
+            periodic = atoms.get("periodic")
+            if "dimension_types" in fields and periodic is not None:
+                attributes["dimension_types"] = [int(value) for value in periodic]
+
+            if "species" in fields and labels:
+                attributes["species"] = self.species(labels)
 
             if "elements_ratios" in fields:
                 # Replaces the indexed ``atomic_fraction`` list, whose order
                 # need not match the sorted ``elements``.
-                ratios = self.elements_ratios(structure.get("species_at_sites"))
+                ratios = self.elements_ratios(labels)
                 if ratios is not None:
                     attributes["elements_ratios"] = ratios
+
+    @staticmethod
+    def species(labels: list[str]) -> list[dict[str, Any]]:
+        """One OPTIMADE species per distinct site label, in order of first
+        appearance. Its chemical symbol is the element the label starts with,
+        or ``"X"`` when it starts with none."""
+        species = []
+        for label in dict.fromkeys(labels):
+            match = _SPECIES_LABEL_RE.match(label)
+            symbol = match.group(1) if match else None
+            species.append(
+                {
+                    "name": label,
+                    "chemical_symbols": [symbol if symbol in CHEMICAL_SYMBOLS else "X"],
+                    "concentration": [1.0],
+                }
+            )
+        return species
 
     @staticmethod
     def elements_ratios(species_at_sites: list[str] | None) -> list[float] | None:

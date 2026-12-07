@@ -136,6 +136,7 @@ class OptimadeApp:
         return JSONAPIResponse(
             status_code=status_code,
             content=jsonable_encoder(response, exclude_unset=True),
+            headers=getattr(exc, "headers", None),
         )
 
     def request_validation_error(

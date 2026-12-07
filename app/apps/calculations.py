@@ -16,8 +16,8 @@ ALIASES = {
     "chemical_formula_hill": "results.material.chemical_formula_hill",
     "elements": "results.material.elements",
     "nelements": "results.material.n_elements",
-    "nperiodic_dimensions": "results.properties.structures.structure_original.nperiodic_dimensions",
-    "nsites": "results.properties.structures.structure_original.n_sites",
+    "nperiodic_dimensions": "optimade.nperiodic_dimensions",
+    "nsites": "optimade.nsites",
 }
 
 app = NomadApp(
