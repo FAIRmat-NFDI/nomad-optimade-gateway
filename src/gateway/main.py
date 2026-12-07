@@ -13,7 +13,7 @@ FastAPI app.
 A database is anything with a `name`, a `provider` and a
 ``create_app(gateway)`` method that builds its FastAPI app from what the
 gateway knows (where it is served, the link back to the index, the NOMAD API
-all databases share): see `App`. `gateway.nomadapp.NomadApp` is the one for
+all databases share): see `App`. `gateway.nomad.NomadApp` is the one for
 NOMAD databases.
 
 `build` sees every registered database at once, so the index's links always
@@ -33,7 +33,7 @@ from gateway.index import IndexApp
 
 
 class App(Protocol):
-    """A database the gateway serves, e.g. a `gateway.nomadapp.NomadApp`."""
+    """A database the gateway serves, e.g. a `gateway.nomad.NomadApp`."""
 
     name: str
     """URL path segment and links `id`, e.g. ``"mofs"`` ->

@@ -1,18 +1,38 @@
-"""OPTIMADE filter parse trees -> NOMAD's native search query.
+"""Filter translation: OPTIMADE fields and ``filter``s -> NOMAD quantities
+and queries.
 
-`NomadFilterTransformer` turns the tree optimade's grammar (`LarkParser`)
-parses a ``filter`` into into a NOMAD query dict. It knows the operators; how
-an OPTIMADE field maps to a NOMAD quantity comes from the `resolve` callable
-it is given (e.g. `gateway.nomadapp.NomadApp.filter_field`), as `FilterField`s.
+`NomadFilters` holds a database's field mapping (OPTIMADE field -> NOMAD
+search quantity) and turns a request's ``filter`` into a NOMAD query, within
+the database's `NomadFilters.filter_locked` criteria. The operators are
+translated by `NomadFilterTransformer`, from the tree optimade's grammar
+(`LarkParser`) parses the ``filter`` into; it resolves each field with
+`NomadFilters.filter_field`, as a `FilterField`.
 """
 
+import warnings
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from lark import Transformer, v_args
+from optimade.exceptions import BadRequest
+from optimade.filterparser import LarkParser
+from optimade.models import StructureResourceAttributes
+from optimade.warnings import UnknownProviderProperty
 
-__all__ = ("FilterField", "NomadFilterTransformer")
+__all__ = ("LENGTH_ALIASES", "FilterField", "NomadFilterTransformer", "NomadFilters")
+
+LENGTH_ALIASES = {
+    "elements": "nelements",
+    "elements_ratios": "nelements",
+    "cartesian_site_positions": "nsites",
+    "fractional_site_positions": "nsites",
+    "species_at_sites": "nsites",
+}
+"""The default `NomadFilters.length_aliases`."""
+
+_PARSER = LarkParser()
+"""optimade's filter grammar (its default version), shared by all databases."""
 
 RELATIONSHIP_TYPES = frozenset({"references", "structures", "files"})
 """Entry types a filter may name to filter on relationships (unsupported)."""
@@ -53,8 +73,8 @@ class NomadFilterTransformer(Transformer):
     (correlated) list queries, booleans and property-to-property comparisons
     all raise `NotImplementedError`.
 
-    Subclass it (see `gateway.nomadapp.NomadApp.transformer_cls`) to translate
-    operators differently.
+    Subclass it (see `NomadFilters.transformer_cls`) to translate operators
+    differently.
     """
 
     operator_map = {
@@ -317,3 +337,118 @@ class NomadFilterTransformer(Transformer):
         )
 
     set_zip_op_rhs = property_zip_addon = value_zip = value_zip_list = _zipped
+
+
+@dataclass(kw_only=True, eq=False)
+class NomadFilters:
+    """A database's field mapping, and the translation of its filters into
+    NOMAD queries.
+
+    Create one per database with its mapping (the fields below); subclass it
+    to map fields (`filter_field`) or operators (`transformer_cls`)
+    differently. Its `prefix` is set by the `gateway.nomad.NomadApp` it
+    belongs to, from the app's provider.
+    """
+
+    aliases: dict[str, str] = field(default_factory=dict)
+    """OPTIMADE field -> NOMAD search quantity. A field without one can be
+    neither filtered nor sorted on, and is only returned if the query sets it
+    otherwise (see `gateway.nomad.NomadAdapter.add_archive_fields`)."""
+
+    length_aliases: dict[str, str] = field(default_factory=lambda: dict(LENGTH_ALIASES))
+    """OPTIMADE list field -> the OPTIMADE field holding its length, which
+    ``LENGTH <field>`` filters on."""
+
+    provider_fields: list[str] = field(default_factory=list)
+    """NOMAD search quantities served as provider-specific fields,
+    ``_<prefix>_<quantity>``."""
+
+    filter_locked: dict[str, Any] | None = None
+    """NOMAD query criteria AND-ed with every request's filter."""
+
+    transformer_cls: type[NomadFilterTransformer] = NomadFilterTransformer
+    """Translates a parsed filter into a NOMAD query, resolving fields with
+    `filter_field`."""
+
+    # ---- Set by the app ----
+
+    prefix: str = field(init=False, repr=False)
+    """The provider prefix of the provider-specific fields (set by
+    `gateway.nomad.NomadApp`, from its provider)."""
+
+    # ---- Field mapping ----
+
+    @property
+    def field_map(self) -> dict[str, str]:
+        """OPTIMADE field -> NOMAD quantity, for every field that has one:
+        the provider fields, then `aliases` (which win)."""
+        return {
+            self.provider_field_name(quantity): quantity
+            for quantity in self.provider_fields
+        } | self.aliases
+
+    def provider_field_name(self, quantity: str) -> str:
+        """The OPTIMADE name of the provider field for NOMAD `quantity`."""
+        return quantity if quantity.startswith("_") else f"_{self.prefix}_{quantity}"
+
+    @property
+    def attribute_fields(self) -> set[str]:
+        """Every OPTIMADE attribute a structure has: the standard ones and the
+        provider fields."""
+        return set(StructureResourceAttributes.model_fields) | {
+            self.provider_field_name(quantity) for quantity in self.provider_fields
+        }
+
+    def backend_field(self, name: str) -> str | None:
+        """The NOMAD quantity of OPTIMADE field `name` (a dotted subfield keeps
+        its tail), or None if it has none."""
+        head, _, tail = name.partition(".")
+        backend = self.field_map.get(head)
+        if backend is None:
+            return None
+        return f"{backend}.{tail}" if tail else backend
+
+    def backend_fields(self, names: set[str]) -> list[str]:
+        """The NOMAD quantities of the OPTIMADE fields `names` that have one."""
+        return sorted(filter(None, map(self.backend_field, names)))
+
+    def is_other_provider_field(self, name: str) -> bool:
+        """Whether `name` is another provider's field (``_<prefix>_...``, not
+        this database's prefix)."""
+        return name.startswith("_") and not name.startswith(f"_{self.prefix}_")
+
+    # ---- Filters ----
+
+    def filter_field(self, name: str) -> FilterField:
+        """How a filter uses OPTIMADE field `name`: the NOMAD quantities it
+        and its length filter on. Raises `BadRequest` for an unknown field."""
+        if name == "id" or name in self.attribute_fields:
+            length = self.length_aliases.get(name)
+            return FilterField(
+                name,
+                backend=self.backend_field(name),
+                length_backend=self.backend_field(length) if length else None,
+            )
+        if self.is_other_provider_field(name):
+            warnings.warn(
+                UnknownProviderProperty(
+                    f"Field {name!r} has an unrecognised prefix: this property "
+                    "has been treated as UNKNOWN."
+                )
+            )
+            return FilterField(name, unknown=True)
+        raise BadRequest(detail=f"'{name}' is not a known or searchable quantity")
+
+    def to_query(self, filter: str | None) -> dict[str, Any]:
+        """The NOMAD query for OPTIMADE `filter` (everything if None), within
+        `filter_locked`."""
+        query = {}
+        if filter:
+            query = self.transformer_cls(self.filter_field).transform(
+                _PARSER.parse(filter)
+            )
+        if not self.filter_locked:
+            return query
+        if not query:
+            return dict(self.filter_locked)
+        return {"and": [self.filter_locked, query]}

@@ -2,7 +2,7 @@
 responses, and its error responses.
 
 `OptimadeApp` is the base of `gateway.index.IndexApp` and
-`gateway.nomadapp.NomadApp`. Each subclass has a `provider` and a
+`gateway.nomad.NomadApp`. Each subclass has a `provider` and a
 `schema_url`; `OptimadeApp.meta` builds every response's ``meta`` from them,
 and `OptimadeApp.add_exception_handlers` turns exceptions into OPTIMADE error
 responses.

@@ -3,7 +3,7 @@ OPTIMADE `structures`."""
 
 from optimade.models import Provider
 
-from gateway.nomadapp import NomadApp
+from gateway.nomad import NomadAdapter, NomadApp, NomadFilters
 
 #: OPTIMADE field name -> NOMAD search quantity.
 ALIASES = {
@@ -29,11 +29,15 @@ app = NomadApp(
         "entries with a simulation program name.",
         homepage="https://nomad-lab.eu/apps/calculations",
     ),
-    page_limit=10,
-    page_limit_max=10000,
-    aliases=ALIASES,
-    provider_fields=["upload_id", "upload_create_time"],
-    # Entries that have a `results.method.simulation.program_name` quantity.
-    filter_locked={"quantities": "results.method.simulation.program_name"},
+    adapter=NomadAdapter(
+        page_limit=10,
+        page_limit_max=100,
+        filters=NomadFilters(
+            aliases=ALIASES,
+            provider_fields=["upload_id", "upload_create_time"],
+            # Entries that have a `results.method.simulation.program_name` quantity.
+            filter_locked={"quantities": "results.method.simulation.program_name"},
+        ),
+    ),
 )
 """NOMAD calculations, served as OPTIMADE structures."""

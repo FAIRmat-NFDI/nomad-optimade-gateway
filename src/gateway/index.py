@@ -40,7 +40,7 @@ __all__ = ("IndexApp",)
 class IndexApp(OptimadeApp):
     """The index meta-database, served at the gateway's root.
 
-    An `OptimadeApp`, like `gateway.nomadapp.NomadApp`: subclass it to
+    An `OptimadeApp`, like `gateway.nomad.NomadApp`: subclass it to
     override methods. It belongs to one gateway, which sets `gateway` when it
     is created; the index reads its URL and apps from it.
     """
@@ -196,11 +196,13 @@ class IndexApp(OptimadeApp):
 
         self.add_exception_handlers(app)
 
-        links = self.links_router()
-        info = self.info_router()
+        endpoints = {
+            "links": self.links_router(),
+            "info": self.info_router(),
+        }
 
         # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
-        for router in [links, info]:
+        for router in endpoints.values():
             app.include_router(router)
             app.include_router(router, prefix=VERSIONED, include_in_schema=False)
 
@@ -209,7 +211,7 @@ class IndexApp(OptimadeApp):
                 provider=self.provider,
                 implementation=self.implementation,
                 base_url=self.base_url,
-                endpoints=["links", "info"],
+                endpoints=list(endpoints),
             )
         )
 
