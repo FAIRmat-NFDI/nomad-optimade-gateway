@@ -31,10 +31,7 @@ from gateway.routers import info, landing, links, references, structures
 if TYPE_CHECKING:
     from gateway.main import OptimadeGateway
 
-__all__ = ("NAME_PATTERN", "SCHEMA_URL", "NomadApp")
-
-SCHEMA_URL = f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade.json"
-"""The OPTIMADE schema a database's responses report in ``meta.schema``."""
+__all__ = ("NAME_PATTERN", "NomadApp")
 
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]*")
 """A database name: a single, lowercase URL path segment."""
@@ -66,9 +63,6 @@ class NomadApp(OptimadeApp):
     an ``https://spdx.org/licenses/<id>`` URL also lists ``<id>`` in
     ``available_licenses``."""
 
-    schema_url: str = SCHEMA_URL
-    """The OPTIMADE schema every response's ``meta`` reports."""
-
     def __post_init__(self) -> None:
         if not NAME_PATTERN.fullmatch(self.name):
             raise ValueError(
@@ -77,6 +71,12 @@ class NomadApp(OptimadeApp):
             )
         # The provider fields are named after the provider's prefix.
         self.adapter.filters.prefix = self.provider.prefix
+
+    @property
+    def schema_url(self) -> str:
+        """The OPTIMADE schema every response's ``meta`` reports: the
+        specification's, for the supported API version."""
+        return f"https://schemas.optimade.org/openapi/v{__api_version__}/optimade.json"
 
     def create_app(self, gateway: OptimadeGateway) -> FastAPI:
         """The database's OPTIMADE app, for `gateway` to mount at
@@ -109,7 +109,7 @@ class NomadApp(OptimadeApp):
             "info": info.create_router(
                 base_url=base_url,
                 entry_types=["references", "structures"],
-                license=str(AnyHttpUrl(self.license)) if self.license else None,
+                license=self.license,
                 meta=self.meta,
             ),
         }
