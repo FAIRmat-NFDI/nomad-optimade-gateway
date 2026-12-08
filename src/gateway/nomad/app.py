@@ -111,6 +111,12 @@ class NomadApp(OptimadeApp):
                 entry_types=["references", "structures"],
                 license=self.license,
                 meta=self.meta,
+                provider_properties={
+                    "structures": {
+                        name: p.describe()
+                        for name, p in self.adapter.filters.provider_properties.items()
+                    }
+                },
             ),
         }
 

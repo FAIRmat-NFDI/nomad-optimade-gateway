@@ -6,7 +6,8 @@ search quantity) and turns a request's ``filter`` into a NOMAD query, within
 the database's `NomadFilters.filter_locked` criteria. The operators are
 translated by `NomadFilterTransformer`, from the tree optimade's grammar
 (`LarkParser`) parses the ``filter`` into; it resolves each field with
-`NomadFilters.filter_field`, as a `FilterField`.
+`NomadFilters.filter_field`, as a `FilterField`. The database's own
+provider-specific properties are `ProviderProperty`s.
 """
 
 import warnings
@@ -14,13 +15,20 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import pint
 from lark import Transformer, v_args
 from optimade.exceptions import BadRequest
 from optimade.filterparser import LarkParser
 from optimade.models import StructureResourceAttributes
 from optimade.warnings import UnknownProviderProperty
 
-__all__ = ("LENGTH_ALIASES", "FilterField", "NomadFilterTransformer", "NomadFilters")
+__all__ = (
+    "LENGTH_ALIASES",
+    "FilterField",
+    "NomadFilterTransformer",
+    "NomadFilters",
+    "ProviderProperty",
+)
 
 LENGTH_ALIASES = {
     "elements": "nelements",
@@ -36,6 +44,67 @@ _PARSER = LarkParser()
 
 RELATIONSHIP_TYPES = frozenset({"references", "structures", "files"})
 """Entry types a filter may name to filter on relationships (unsupported)."""
+
+_UNITS = pint.UnitRegistry()
+
+
+@dataclass(frozen=True)
+class ProviderProperty:
+    """A NOMAD search quantity served as the provider-specific property
+    ``_<prefix>_<name>``, and described in ``/info/structures``."""
+
+    name: str
+    """The property's name without the prefix, e.g. ``"band_gap"``."""
+
+    nomad_path: str
+    """The NOMAD search quantity, e.g.
+    ``"results.properties.electronic.band_gap.value"``."""
+
+    type: str
+    """The OPTIMADE data type: ``"string"``, ``"integer"``, ``"float"``,
+    ``"boolean"``, ``"timestamp"`` or ``"list"``."""
+
+    description: str
+    """The description ``/info/structures`` gives."""
+
+    unit: str | None = None
+    """The unit of the served values, as `pint` reads it, e.g. ``"eV"``.
+    NOMAD keeps the value in the corresponding SI unit: served values and
+    filter values are converted."""
+
+    records: str | None = None
+    """The repeating NOMAD section `nomad_path` lies in, if any, e.g.
+    ``"results.properties.electronic.band_gap"``. The property is then a
+    list with one item per section; properties of the same section share
+    their order."""
+
+    sortable: bool = False
+    """Whether NOMAD can order a search by `nomad_path`."""
+
+    unknown_values: tuple[str, ...] = ()
+    """Values NOMAD stores where it has determined nothing, e.g.
+    ``"unavailable"``; each is served as null. Filters and sorting still see
+    NOMAD's value."""
+
+    @property
+    def si_factor(self) -> float:
+        """The factor between a served value and NOMAD's SI value (served *
+        factor = NOMAD's): ``1.602176634e-19`` for a property in eV, ``1.0``
+        for one without a unit."""
+        if self.unit is None:
+            return 1.0
+        return _UNITS.Quantity(1, self.unit).to_base_units().magnitude
+
+    def describe(self) -> dict[str, Any]:
+        """The property's description in ``/info/structures``."""
+        described: dict[str, Any] = {
+            "description": self.description,
+            "type": self.type,
+            "sortable": self.sortable,
+        }
+        if self.unit is not None:
+            described["unit"] = self.unit
+        return described
 
 
 @dataclass(frozen=True)
@@ -54,6 +123,16 @@ class FilterField:
     unknown: bool = False
     """Another provider's field: per the specification, comparisons on it
     match nothing."""
+
+    si_factor: float = 1.0
+    """The factor that turns a filter value into the SI value NOMAD searches
+    on (see `ProviderProperty.si_factor`)."""
+
+    def to_backend(self, value: Any) -> Any:
+        """A filter value on the field, in the unit NOMAD searches on."""
+        if self.si_factor == 1.0 or isinstance(value, (bool, str)):
+            return value
+        return value * self.si_factor
 
 
 class NomadFilterTransformer(Transformer):
@@ -127,8 +206,14 @@ class NomadFilterTransformer(Transformer):
         if field.backend is None:
             raise NotImplementedError(f"Filtering on {field.name!r} is not supported.")
 
+        value = field.to_backend(value)
         qualifier = self.operator_map.get(op)
         if qualifier:
+            if value == 0 and not isinstance(value, bool):
+                # NOMAD's `Range` validation takes a numeric 0 for "no bound"
+                # (fixed in nomad-FAIR 7f528461, not deployed yet); the
+                # string passes it and Elasticsearch reads it as a number.
+                value = "0"
             return {f"{field.backend}:{qualifier}": value}
         if op == "=":
             return {field.backend: value}
@@ -163,7 +248,7 @@ class NomadFilterTransformer(Transformer):
                 raise NotImplementedError(
                     f"Filtering on {field.name!r} is not supported."
                 )
-            plain_values = [value for _, value in values]
+            plain_values = [field.to_backend(value) for _, value in values]
             if op == "HAS ALL":
                 # A bare list with no qualifier is treated as `all` by NOMAD's
                 # own query validation (`_validate_criteria_value`).
@@ -235,7 +320,10 @@ class NomadFilterTransformer(Transformer):
 
     def bool(self, args: list):
         """bool: ( "TRUE" | "FALSE" )"""
-        raise NotImplementedError("Boolean values are not supported.")
+        raise NotImplementedError(
+            "Comparisons with TRUE and FALSE are not supported: the parse tree "
+            "of optimade's filter grammar does not keep which of the two was given."
+        )
 
     @v_args(inline=True)
     def not_implemented_string(self, value):
@@ -359,9 +447,10 @@ class NomadFilters:
     """OPTIMADE list field -> the OPTIMADE field holding its length, which
     ``LENGTH <field>`` filters on."""
 
-    provider_fields: list[str] = field(default_factory=list)
-    """NOMAD search quantities served as provider-specific fields,
-    ``_<prefix>_<quantity>``."""
+    provider_fields: list[ProviderProperty] = field(default_factory=list)
+    """NOMAD search quantities served, filtered on and described in
+    ``/info/structures`` as provider-specific properties,
+    ``_<prefix>_<name>``."""
 
     filter_locked: dict[str, Any] | None = None
     """NOMAD query criteria AND-ed with every request's filter."""
@@ -379,25 +468,25 @@ class NomadFilters:
     # ---- Field mapping ----
 
     @property
+    def provider_properties(self) -> dict[str, ProviderProperty]:
+        """The provider fields by OPTIMADE name, ``_<prefix>_<name>``."""
+        return {f"_{self.prefix}_{p.name}": p for p in self.provider_fields}
+
+    @property
     def field_map(self) -> dict[str, str]:
         """OPTIMADE field -> NOMAD quantity, for every field that has one:
         the provider fields, then `aliases` (which win)."""
         return {
-            self.provider_field_name(quantity): quantity
-            for quantity in self.provider_fields
+            name: p.nomad_path for name, p in self.provider_properties.items()
         } | self.aliases
-
-    def provider_field_name(self, quantity: str) -> str:
-        """The OPTIMADE name of the provider field for NOMAD `quantity`."""
-        return quantity if quantity.startswith("_") else f"_{self.prefix}_{quantity}"
 
     @property
     def attribute_fields(self) -> set[str]:
         """Every OPTIMADE attribute a structure has: the standard ones and the
         provider fields."""
-        return set(StructureResourceAttributes.model_fields) | {
-            self.provider_field_name(quantity) for quantity in self.provider_fields
-        }
+        return set(StructureResourceAttributes.model_fields) | set(
+            self.provider_properties
+        )
 
     def backend_field(self, name: str) -> str | None:
         """The NOMAD quantity of OPTIMADE field `name` (a dotted subfield keeps
@@ -424,10 +513,12 @@ class NomadFilters:
         and its length filter on. Raises `BadRequest` for an unknown field."""
         if name == "id" or name in self.attribute_fields:
             length = self.length_aliases.get(name)
+            prop = self.provider_properties.get(name)
             return FilterField(
                 name,
                 backend=self.backend_field(name),
                 length_backend=self.backend_field(length) if length else None,
+                si_factor=prop.si_factor if prop else 1.0,
             )
         if self.is_other_provider_field(name):
             warnings.warn(

@@ -142,7 +142,7 @@ class NomadAdapter:
             sort=self.sort(params),
             include=include,
         )
-        docs = [self.flatten(doc) for doc in docs]
+        docs = [self.serve_properties(self.flatten(doc)) for doc in docs]
         resources = [self.to_structure(doc) for doc in docs]
         if resources and archive:
             frames = {
@@ -440,6 +440,35 @@ class NomadAdapter:
             else:
                 flat[dotted] = value
         return flat
+
+    def serve_properties(self, doc: dict[str, Any]) -> dict[str, Any]:
+        """`doc` (flattened, see `flatten`) with the provider properties that
+        are not served as NOMAD returns them rewritten: those inside a
+        repeating section become one list per quantity (with None where a
+        section lacks it), those served in another unit are converted from SI,
+        and NOMAD's values for "not determined" become None."""
+        properties = self.filters.provider_fields
+        sections = {p.records for p in properties if p.records}
+        records = {section: doc.pop(section, None) for section in sections}
+        for p in properties:
+            if p.records and records[p.records] is not None:
+                key = p.nomad_path[len(p.records) + 1 :]
+                doc[p.nomad_path] = [
+                    self.flatten(record).get(key) for record in records[p.records]
+                ]
+
+            factor = p.si_factor
+            value = doc.get(p.nomad_path)
+            if factor != 1.0 and value is not None:
+                if isinstance(value, list):
+                    value = [None if item is None else item / factor for item in value]
+                else:
+                    value = value / factor
+                doc[p.nomad_path] = value
+
+            if p.unknown_values and doc.get(p.nomad_path) in p.unknown_values:
+                doc[p.nomad_path] = None
+        return doc
 
     def to_structure(self, doc: dict[str, Any]) -> dict[str, Any]:
         """A NOMAD search document (flattened, see `flatten`) as an OPTIMADE
