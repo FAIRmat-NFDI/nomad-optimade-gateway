@@ -10,6 +10,7 @@ else the responses report, as arguments: the routes read nothing from
 """
 
 from collections.abc import Callable
+from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.exceptions import StarletteHTTPException
@@ -38,11 +39,15 @@ def create_router(
     entry_types: list[str],
     license: str | None,
     meta: Callable[..., ResponseMeta],
+    provider_properties: dict[str, dict[str, dict[str, Any]]] | None = None,
 ) -> APIRouter:
     """A router serving the ``/info`` of a database at `base_url` that serves
     `entry_types` (each must have an info schema), under the data `license`
     (a URL; an ``https://spdx.org/licenses/<id>`` one also lists ``<id>`` in
-    ``available_licenses``)."""
+    ``available_licenses``). `provider_properties`: entry type -> the
+    descriptions of its provider-specific properties, by name
+    (``_<prefix>_<name>``), listed in ``/info/<entry type>``."""
+    provider_properties = provider_properties or {}
     unknown = set(entry_types) - set(ENTRY_INFO_SCHEMAS)
     if unknown:
         raise ValueError(f"No info schema for entry types {sorted(unknown)}.")
@@ -99,11 +104,9 @@ def create_router(
                 ),
             )
         entry_schema = ENTRY_INFO_SCHEMAS[entry]
-        # Without a config: the gateway has no dict-described provider fields,
-        # the only thing optimade would read from it here.
         properties = retrieve_queryable_properties(
             entry_schema, {"id", "type", "attributes"}, entry_type=entry
-        )
+        ) | provider_properties.get(entry, {})
         output_fields_by_format = {"json": list(properties)}
         return EntryInfoResponse(
             meta=meta(request.url, data_returned=1, data_available=1),

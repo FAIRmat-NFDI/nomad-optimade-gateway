@@ -9,6 +9,7 @@ with the subclass.
 
 from optimade.models import Provider
 
+from app.apps.calculations import PROVIDER_FIELDS
 from gateway.nomad import NomadAdapter, NomadApp, NomadFilters
 
 #: Starts from the calculations mapping; override entries here where the
@@ -41,7 +42,7 @@ app = NomadApp(
         page_limit_max=10000,
         filters=NomadFilters(
             aliases=ALIASES,
-            provider_fields=["upload_id", "upload_create_time"],
+            provider_fields=PROVIDER_FIELDS,
             # Entries with a topology labelled as a metal-organic framework.
             filter_locked={"results.material.topology.label": "MOF"},
         ),
