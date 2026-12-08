@@ -182,8 +182,8 @@ class IndexApp(OptimadeApp):
         """The index's app, served at `base_url`, linking to the gateway's
         registered apps."""
 
-        # Behind a proxy that strips a path prefix, run the server with
-        # ``--root-path <prefix>``.
+        # Served at the gateway's base_path: `OptimadeGateway.build` mounts it
+        # there, so a proxy forwards requests unchanged.
         app = FastAPI(
             title=self.provider.name,
             description=self.provider.description,

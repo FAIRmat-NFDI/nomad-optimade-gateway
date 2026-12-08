@@ -41,6 +41,21 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{- end }}
 
+{{/* The path of the public URL, e.g. "/optimade", or "" at the host's root. The gateway serves everything under it. */}}
+{{- define "gateway.basePath" -}}
+{{- (urlParse (include "gateway.baseUrl" .)).path | trimSuffix "/" }}
+{{- end }}
+
+{{/* A probe (list $ .Values.xxxProbe) with its httpGet path under gateway.basePath. */}}
+{{- define "gateway.probe" -}}
+{{- $root := index . 0 }}
+{{- $probe := deepCopy (index . 1) }}
+{{- with $probe.httpGet }}
+{{- $_ := set . "path" (printf "%s%s" (include "gateway.basePath" $root) .path) }}
+{{- end }}
+{{- toYaml $probe }}
+{{- end }}
+
 {{- define "gateway.tokenSecret" -}}
 {{- .Values.nomadApi.existingSecret | default (include "gateway.fullname" .) }}
 {{- end }}

@@ -34,8 +34,12 @@ helm install optimade charts/nomad-optimade-gateway \
   --set 'ingress.hosts[0].paths[0].pathType=Prefix'
 ```
 
-Without one, set `gateway.baseUrl`. If the ingress serves the gateway under a
-path it does not strip (e.g. `/optimade`), also set `gateway.rootPath`. The
+Without one, set `gateway.baseUrl`. The gateway is served at the path of its
+public URL: with `GATEWAY_BASE_URL=https://example.org/optimade` it answers at
+`/optimade/...`, so the ingress only routes `/optimade` to it and forwards
+requests unchanged (no rewrite, no `--root-path`). The same works locally:
+`GATEWAY_BASE_URL=http://localhost:5000/optimade uv run fastapi dev --port 5000`
+serves it at `http://localhost:5000/optimade`. The
 NOMAD API token comes from `nomadApi.token` or an existing Secret
 (`nomadApi.existingSecret`). See `values.yaml` for the rest.
 

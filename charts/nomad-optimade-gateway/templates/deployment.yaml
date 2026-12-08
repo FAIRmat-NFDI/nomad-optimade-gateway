@@ -45,9 +45,6 @@ spec:
             - --port=8000
             - --proxy-headers
             - --workers={{ .Values.gateway.workers }}
-            {{- with .Values.gateway.rootPath }}
-            - --root-path={{ . }}
-            {{- end }}
             {{- with .Values.gateway.extraArgs }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -69,9 +66,9 @@ spec:
               containerPort: 8000
               protocol: TCP
           livenessProbe:
-            {{- toYaml .Values.livenessProbe | nindent 12 }}
+            {{- include "gateway.probe" (list . .Values.livenessProbe) | nindent 12 }}
           readinessProbe:
-            {{- toYaml .Values.readinessProbe | nindent 12 }}
+            {{- include "gateway.probe" (list . .Values.readinessProbe) | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

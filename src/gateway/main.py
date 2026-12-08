@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from optimade.models import Provider
@@ -57,18 +58,21 @@ class OptimadeGateway:
     """The databases the gateway serves, and the settings they share.
 
     `register` the databases, then `build` the FastAPI app: the `index`,
-    served at the root (``/``), with each database mounted in it at
-    ``/app/{name}``.
+    served at the path of `base_url` (``/`` when it has none), with each
+    database mounted in it at ``/app/{name}``.
     """
 
     index: IndexApp
-    """The index meta-database, served at the root (`base_url`)."""
+    """The index meta-database, served at `base_url`."""
 
     base_url: str
     """Public URL the gateway, and so its index, is served at; each database is
     at ``{base_url}/app/{name}``. Every URL the gateway advertises (links,
     ``available_api_versions``) is built from it, so it must be the address
-    clients use. Give it without a trailing slash: it is not checked."""
+    clients use. The gateway is also served at its path: with
+    ``https://example.org/optimade`` it answers at ``/optimade/...``, so a
+    proxy in front of it forwards requests unchanged (no prefix stripping, no
+    ``--root-path``). Give it without a trailing slash: it is not checked."""
 
     nomad_api_url: str = "https://nomad-lab.eu/backend/api/v1"
     """Base URL of the NOMAD API every database queries, by default the public
@@ -99,11 +103,26 @@ class OptimadeGateway:
         index's own paths, so any name is free."""
         return f"/app/{app.name}"
 
+    @property
+    def base_path(self) -> str:
+        """The path of `base_url`, e.g. ``"/optimade"``, or ``""`` when the
+        gateway is served at the root of its host."""
+        return urlsplit(self.base_url).path.rstrip("/")
+
     def build(self) -> FastAPI:
         """The FastAPI app: the index, with each registered database's app
         mounted in it at ``app_path(app)``; the index links to each, and each
-        links back to the index."""
-        root = self.index.create_app()
+        links back to the index. All of it is served at `base_path`."""
+        index = self.index.create_app()
         for app in self.apps.values():
-            root.mount(self.app_path(app), app.create_app(self))
+            index.mount(self.app_path(app), app.create_app(self))
+
+        if not self.base_path:
+            return index
+
+        # Serve the index under the path of base_url. Mount sets root_path for
+        # the index and the databases, so their docs and openapi.json URLs
+        # include the prefix too.
+        root = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        root.mount(self.base_path, index)
         return root
