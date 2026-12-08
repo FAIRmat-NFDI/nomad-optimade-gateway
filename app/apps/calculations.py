@@ -23,7 +23,7 @@ ALIASES = {
 app = NomadApp(
     name="calculations",
     provider=Provider(
-        prefix="nomad_calculations",
+        prefix="nomad",
         name="NOMAD calculations",
         description="Calculations in the NOMAD Repository and Archive, "
         "entries with a simulation program name.",

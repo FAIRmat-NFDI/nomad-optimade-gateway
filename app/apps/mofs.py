@@ -21,7 +21,7 @@ ALIASES = {
 app = NomadApp(
     name="mofs",
     provider=Provider(
-        prefix="nomad_mofs",
+        prefix="nomad",
         name="NOMAD Metal-Organic Frameworks",
         description="Metal-Organic Frameworks in the NOMAD Repository and "
         "Archive, entries with a topology labelled MOF.",
