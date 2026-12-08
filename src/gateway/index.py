@@ -182,15 +182,17 @@ class IndexApp(OptimadeApp):
         """The index's app, served at `base_url`, linking to the gateway's
         registered apps."""
 
-        # Served at the gateway's base_path: `OptimadeGateway.build` mounts it
-        # there, so a proxy forwards requests unchanged.
+        # Every route is under the gateway's base_path (the path of base_url),
+        # so a proxy forwards requests unchanged; the gateway mounts the
+        # databases under it too.
+        prefix = self.gateway.base_path
         app = FastAPI(
             title=self.provider.name,
             description=self.provider.description,
             version=__api_version__,
             docs_url=None,
             redoc_url=None,
-            openapi_url="/openapi.json",
+            openapi_url=f"{prefix}/openapi.json",
             default_response_class=JSONAPIResponse,
         )
 
@@ -203,8 +205,10 @@ class IndexApp(OptimadeApp):
 
         # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.
         for router in endpoints.values():
-            app.include_router(router)
-            app.include_router(router, prefix=VERSIONED, include_in_schema=False)
+            app.include_router(router, prefix=prefix)
+            app.include_router(
+                router, prefix=prefix + VERSIONED, include_in_schema=False
+            )
 
         app.include_router(
             landing.create_router(
@@ -212,9 +216,10 @@ class IndexApp(OptimadeApp):
                 implementation=self.implementation,
                 base_url=self.base_url,
                 endpoints=list(endpoints),
-            )
+            ),
+            prefix=prefix,
         )
 
-        app.include_router(versions.router)
+        app.include_router(versions.router, prefix=prefix)
 
         return app

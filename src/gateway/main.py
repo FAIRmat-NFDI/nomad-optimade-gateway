@@ -99,8 +99,9 @@ class OptimadeGateway:
         self.apps[app.name] = app
 
     def app_path(self, app: App) -> str:
-        """The path `app` is mounted at: ``/app/{name}``, apart from the
-        index's own paths, so any name is free."""
+        """The path of `app` under `base_url`: ``/app/{name}``, apart from the
+        index's own paths, so any name is free. It is mounted at
+        ``base_path + app_path(app)``."""
         return f"/app/{app.name}"
 
     @property
@@ -111,18 +112,11 @@ class OptimadeGateway:
 
     def build(self) -> FastAPI:
         """The FastAPI app: the index, with each registered database's app
-        mounted in it at ``app_path(app)``; the index links to each, and each
-        links back to the index. All of it is served at `base_path`."""
+        mounted in it at ``base_path + app_path(app)``; the index links to
+        each, and each links back to the index. The index's own routes are
+        under `base_path` too, so the whole gateway answers at the path of
+        `base_url`."""
         index = self.index.create_app()
         for app in self.apps.values():
-            index.mount(self.app_path(app), app.create_app(self))
-
-        if not self.base_path:
-            return index
-
-        # Serve the index under the path of base_url. Mount sets root_path for
-        # the index and the databases, so their docs and openapi.json URLs
-        # include the prefix too.
-        root = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-        root.mount(self.base_path, index)
-        return root
+            index.mount(self.base_path + self.app_path(app), app.create_app(self))
+        return index
