@@ -1,0 +1,24 @@
+name: Clean up PR images
+
+# When a pull request closes (merged or not), delete its images from GHCR: the
+# :pr-<number> image, and the untagged versions its earlier builds left behind.
+# Pull requests from forks push no images (docker.yml), so they are skipped.
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      # Deletes by tag, and keeps the untagged manifests a tagged image still
+      # uses (its platforms and attestations), unlike a plain "delete untagged".
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          package: ${{ github.event.repository.name }}
+          delete-tags: pr-${{ github.event.pull_request.number }}
+          delete-untagged: true
