@@ -1,0 +1,96 @@
+# Default values for nomad-optimade-gateway.
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/fairmat-nfdi/nomad-optimade-gateway
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+gateway:
+  # Public URL clients use to reach the gateway, without a trailing slash
+  # (GATEWAY_BASE_URL). Every URL the gateway advertises is built from it.
+  # Defaults to the first ingress host and path when the ingress is enabled.
+  baseUrl: ""
+  # Path prefix the ingress serves the gateway under but does not strip
+  # (passed to the server as --root-path), e.g. "/optimade". Leave empty
+  # when the gateway is served at the host's root.
+  rootPath: ""
+  # Uvicorn workers per pod; prefer scaling with replicaCount.
+  workers: 1
+  # Extra arguments for `fastapi run`.
+  extraArgs: []
+
+nomadApi:
+  # Optional bearer token for the NOMAD API (NOMAD_API_TOKEN). Either set it
+  # here (a Secret is created) or name an existing Secret.
+  token: ""
+  existingSecret: ""
+  existingSecretKey: token
+
+# Extra environment variables for the container.
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: optimade.example.org
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: optimade-example-org-tls
+  #    hosts:
+  #      - optimade.example.org
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+livenessProbe:
+  httpGet:
+    path: /versions
+    port: http
+  periodSeconds: 20
+  timeoutSeconds: 5
+readinessProbe:
+  httpGet:
+    path: /versions
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

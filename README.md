@@ -21,6 +21,24 @@ are read from the environment:
 `GATEWAY_BASE_URL` must be right: every URL the gateway advertises is built
 from it.
 
+### Kubernetes
+
+The Helm chart in `charts/nomad-optimade-gateway` deploys the Docker image.
+With an ingress, the public URL is derived from its first host and path:
+
+```sh
+helm install optimade charts/nomad-optimade-gateway \
+  --set ingress.enabled=true \
+  --set 'ingress.hosts[0].host=optimade.example.org' \
+  --set 'ingress.hosts[0].paths[0].path=/' \
+  --set 'ingress.hosts[0].paths[0].pathType=Prefix'
+```
+
+Without one, set `gateway.baseUrl`. If the ingress serves the gateway under a
+path it does not strip (e.g. `/optimade`), also set `gateway.rootPath`. The
+NOMAD API token comes from `nomadApi.token` or an existing Secret
+(`nomadApi.existingSecret`). See `values.yaml` for the rest.
+
 ## Endpoints
 
 The gateway serves several OPTIMADE databases, each a separate FastAPI app

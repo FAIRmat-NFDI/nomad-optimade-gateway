@@ -1,0 +1,9 @@
+apiVersion: v2
+name: nomad-optimade-gateway
+description: OPTIMADE gateway serving NOMAD databases (an index meta-database and one OPTIMADE API per database).
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+home: https://github.com/FAIRmat-NFDI/nomad-optimade-gateway
+sources:
+  - https://github.com/FAIRmat-NFDI/nomad-optimade-gateway
