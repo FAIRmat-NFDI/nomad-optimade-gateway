@@ -7,61 +7,109 @@ against NOMAD's own API, so NOMAD needs no OPTIMADE index of its own.
 ## Running
 
 ```sh
-OPTIMADE_CONFIG_FILE=optimade_config.json uv run fastapi dev --port 5000
+uv run fastapi dev --port 5000
 ```
 
-Settings come from `optimade_config.json` and `OPTIMADE_*` environment
-variables. `base_url` must be set: the URLs each database advertises are built
+All settings are in `app/main.py`. Only the ones that differ per deployment
+are read from the environment:
+
+| Variable            | Meaning                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| `GATEWAY_BASE_URL` | public URL of the gateway, without a trailing slash (default `http://localhost:5000`; `http://localhost:8000` in the Docker image) |
+| `NOMAD_API_TOKEN`   | optional bearer token for the NOMAD API                    |
+
+`GATEWAY_BASE_URL` must be right: every URL the gateway advertises is built
 from it.
+
+### Kubernetes
+
+The Helm chart in `charts/nomad-optimade-gateway` deploys the Docker image.
+With an ingress, the public URL is derived from its first host and path:
+
+```sh
+helm install optimade charts/nomad-optimade-gateway \
+  --set ingress.enabled=true \
+  --set 'ingress.hosts[0].host=optimade.example.org' \
+  --set 'ingress.hosts[0].paths[0].path=/' \
+  --set 'ingress.hosts[0].paths[0].pathType=Prefix'
+```
+
+Without one, set `gateway.baseUrl`. If the ingress serves the gateway under a
+path it does not strip (e.g. `/optimade`), also set `gateway.rootPath`. The
+NOMAD API token comes from `nomadApi.token` or an existing Secret
+(`nomadApi.existingSecret`). See `values.yaml` for the rest.
 
 ## Endpoints
 
 The gateway serves several OPTIMADE databases, each a separate FastAPI app
 registered with the gateway in `app/main.py`; the index links to all of them:
 
-| Path              | Content                                       |
-| ----------------- | --------------------------------------------- |
-| `/calculations/`  | NOMAD entries with a simulation program name  |
-| `/mofs/`          | metal-organic frameworks                      |
-| `/index/`         | index meta-database linking to the above      |
+| Path                  | Content                                       |
+| --------------------- | --------------------------------------------- |
+| `/app/calculations/`  | NOMAD entries with a simulation program name  |
+| `/app/mofs/`          | metal-organic frameworks                      |
+| `/`                   | index meta-database linking to the above      |
 
 Each app serves `/v1/info`, `/v1/links` and its entry endpoints, with API
-docs at `<path>/v1/extensions/docs`.
+docs at `<path>/docs`.
 
 ## Layout
 
 ```
-app/
-  main.py               registers the databases with the gateway
-  gateway.py            OptimadeGateway: mounts the databases and builds the
-                        index linking to them
-  config.py             ServerConfig, with the NOMAD settings added
+app/                    the deployment
+  main.py               default settings; registers the databases with the
+                        gateway
   apps/
-    base.py             OptimadeAppSpec and the app factories
-    calculations/, mofs/  one OptimadeAppSpec per database
-  utils/
-    filtertransformers/nomad_graph.py
-                        OPTIMADE filter -> NOMAD query
-    entry_collections/nomad_graph.py
-                        runs queries against NOMAD's Graph API
-    entry_collections/in_memory.py
-                        small in-memory collections (links, references)
+    calculations.py, mofs.py
+                        one NomadApp instance (`app`) per database
+src/gateway/            the installable package
+  main.py               OptimadeGateway: collects the databases, then links
+                        them and the index together in one app
+  base.py               OptimadeApp: what the index and the databases share
+                        (the meta of their responses, error responses)
+  index.py              IndexApp: the index meta-database (/info, /links,
+                        landing page)
+  nomad/                a NOMAD database, in three parts:
+    filters.py          NomadFilters: field mapping, OPTIMADE filter ->
+                        NOMAD query
+    adapter.py          NomadAdapter: queries NOMAD, NOMAD documents ->
+                        OPTIMADE structures
+    app.py              NomadApp: the database's routers and endpoints
+  routers/              landing page, /info (only the served entry types),
+                        static /links and /references
 ```
 
-All endpoints use optimade's own routers, and all databases share the filter
-parser, the transformer and the NOMAD collection. `links` and `references` are
-small in-memory collections filled at start-up
-(`app/utils/entry_collections/in_memory.py`).
+All databases share the routers, optimade's filter grammar and the filter
+transformer. The databases use only optimade's models (plus its grammar,
+exceptions and query-parameter models): not its resource mappers or entry
+collections. `links` (fixed at start-up)
+and `references` (always empty, as NOMAD has none) are static: the gateway's
+own routers serve them (a `filter` on `links` gets 501).
 
-Each database's `OptimadeAppSpec` sets what differs between databases: the
-OPTIMADE -> NOMAD field `aliases`, and a `filter_locked` NOMAD query that is
-AND-ed with every request (for example, only entries with a topology labelled
-`MOF`).
+Each database is a `NomadApp` instance, made of three parts, each created
+with the settings that differ between databases:
+
+- `NomadApp`: its `name` and `provider`, and its `adapter`;
+- `NomadAdapter`: page limits, and its `filters`;
+- `NomadFilters`: the OPTIMADE -> NOMAD field `aliases`, provider fields, and
+  a `filter_locked` NOMAD query that is AND-ed with every request (for
+  example, only entries with a topology labelled `MOF`).
+
+To customise more, subclass the part that does it and override its methods:
+`NomadFilters.filter_field` (OPTIMADE field -> NOMAD quantity in filters) or
+`NomadFilters.transformer_cls` (filter operators -> NOMAD query);
+`NomadAdapter.to_structure` and `add_archive_fields` (NOMAD document -> OPTIMADE
+structure), or `NomadAdapter.find` and the steps it calls; `NomadApp.create_app`
+(the endpoints).
+
+The gateway mounts any `App` (a `name`, a `provider` and a
+`create_app(gateway)` method). `create_app` takes what it needs from the
+gateway: where the app is served, the link back to the index and the NOMAD API
+settings, which are set once on the gateway and shared by all databases.
 
 ### Adding a database
 
-1. Create `app/apps/<name>/__init__.py` defining `SPEC = OptimadeAppSpec(...)`
-   and `app = create_database_app(SPEC, CONFIG)`.
-2. Mount it in `app/main.py`: `app.mount("/<name>", <name>.app)`.
-3. Add its spec to `DATABASES` in `app/apps/index/__init__.py` so the index
-   links to it.
+1. Create `app/apps/<name>.py` defining `app = NomadApp(...)` with its `name`,
+   `provider`, `adapter` and `filters` (see `app/apps/mofs.py`).
+2. Register it in `app/main.py`: `gateway.register(<name>.app)`.
+   It is mounted at `/app/<name>/` and the index links to it automatically.

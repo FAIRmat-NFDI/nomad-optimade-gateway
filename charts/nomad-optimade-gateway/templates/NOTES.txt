@@ -1,0 +1,9 @@
+The NOMAD OPTIMADE gateway is served at {{ include "gateway.baseUrl" . }}
+  index:     {{ include "gateway.baseUrl" . }}/v1/info
+  databases: {{ include "gateway.baseUrl" . }}/v1/links
+
+{{- if not .Values.ingress.enabled }}
+
+To reach it from your machine:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "gateway.fullname" . }} 8000:{{ .Values.service.port }}
+{{- end }}
