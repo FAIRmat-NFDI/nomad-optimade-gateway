@@ -40,8 +40,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # main -> :main and :sha-<short>; PR #12 -> :pr-12 and :sha-<short>;
-      # tag v1.2.3 -> :1.2.3, :1.2 and :latest.
+      # main -> :main and :sha-<short>; PR #12 -> :pr-12 only (so an older
+      # build of the PR becomes untagged, and is deleted with the PR's images
+      # when it closes: cleanup.yml); tag v1.2.3 -> :1.2.3, :1.2 and :latest.
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -51,7 +52,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha
+            type=sha,enable=${{ github.event_name != 'pull_request' }}
 
       - uses: docker/build-push-action@v6
         with:
