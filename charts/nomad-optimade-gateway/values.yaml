@@ -14,13 +14,12 @@ fullnameOverride: ""
 
 gateway:
   # Public URL clients use to reach the gateway, without a trailing slash
-  # (GATEWAY_BASE_URL). Every URL the gateway advertises is built from it.
-  # Defaults to the first ingress host and path when the ingress is enabled.
+  # (GATEWAY_BASE_URL). Every URL the gateway advertises is built from it, and
+  # the gateway is served at its path: with https://example.org/optimade it
+  # answers at /optimade/..., so the ingress forwards requests unchanged (no
+  # rewrite). Defaults to the first ingress host and path when the ingress is
+  # enabled.
   baseUrl: ""
-  # Path prefix the ingress serves the gateway under but does not strip
-  # (passed to the server as --root-path), e.g. "/optimade". Leave empty
-  # when the gateway is served at the host's root.
-  rootPath: ""
   # Uvicorn workers per pod; prefer scaling with replicaCount.
   workers: 1
   # Extra arguments for `fastapi run`.
@@ -78,6 +77,8 @@ securityContext:
   capabilities:
     drop: ["ALL"]
 
+# httpGet paths are relative to the path of gateway.baseUrl (e.g. /versions ->
+# /optimade/versions).
 livenessProbe:
   httpGet:
     path: /versions
