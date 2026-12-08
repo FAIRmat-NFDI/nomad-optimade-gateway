@@ -8,8 +8,8 @@ and `OptimadeApp.add_exception_handlers` turns exceptions into OPTIMADE error
 responses.
 """
 
+import logging
 import re
-import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -28,7 +28,6 @@ from optimade.models import (
     ResponseMeta,
     ResponseMetaQuery,
 )
-from optimade.server.logger import get_logger
 from optimade.server.routers.utils import JSONAPIResponse
 from pydantic import ValidationError
 from starlette.datastructures import URL
@@ -36,6 +35,9 @@ from starlette.datastructures import URL
 from gateway import IMPLEMENTATION
 
 __all__ = ("OptimadeApp",)
+
+LOGGER = logging.getLogger("gateway")
+"""Logs the traceback of unexpected errors (500)."""
 
 _VERSION_PREFIX = re.compile(r"/v[0-9]+(\.[0-9]+){,2}/")
 
@@ -125,8 +127,7 @@ class OptimadeApp:
         # Logged once: an unexpected error in a database's app reaches the
         # index's handler too (Starlette re-raises it after responding).
         if status_code == 500 and not getattr(exc, "_gateway_logged", False):
-            tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-            get_logger().error("Traceback:\n%s", tb)
+            LOGGER.error("Unexpected error", exc_info=exc)
             exc._gateway_logged = True  # type: ignore[attr-defined]
 
         response = ErrorResponse(
