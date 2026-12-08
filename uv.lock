@@ -992,7 +992,7 @@ wheels = [
 
 [[package]]
 name = "nomad-optimade-gateway"
-version = "1.0.0"
+version = "0.9.1"
 source = { editable = "." }
 default-groups = []
 dependencies = [

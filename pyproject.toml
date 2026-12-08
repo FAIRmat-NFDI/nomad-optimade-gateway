@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nomad-optimade-gateway"
-version = "1.0.0"
+version = "0.9.1"
 description = "Tools for translating between OPTIMADE and NOMAD APIs."
 readme = "README.md"
 keywords = ["optimade", "jsonapi", "materials"]
