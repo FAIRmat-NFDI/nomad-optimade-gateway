@@ -79,8 +79,14 @@ src/gateway/            the installable package
     adapter.py          NomadAdapter: queries NOMAD, NOMAD documents ->
                         OPTIMADE structures
     app.py              NomadApp: the database's routers and endpoints
+    trajectories.py     NomadTrajectoryAdapter: an entry's systems as the
+                        frames of an OPTIMADE trajectory
+  models.py             the trajectories entry type, which optimade has no
+                        model for
+  slices.py             the dimension_slices query parameter
   routers/              landing page, /info (only the served entry types),
-                        static /links and /references
+                        structures, trajectories, static /links and
+                        /references
 ```
 
 All databases share the routers, optimade's filter grammar and the filter
@@ -98,6 +104,17 @@ with the settings that differ between databases:
 - `NomadFilters`: the OPTIMADE -> NOMAD field `aliases`, provider fields, and
   a `filter_locked` NOMAD query that is AND-ed with every request (for
   example, only entries with a topology labelled `MOF`).
+
+A database given a `trajectories` adapter (a `NomadTrajectoryAdapter` with
+`NomadTrajectoryFilters`) also serves `trajectories`: the same NOMAD entries,
+restricted by its own `filter_locked`, with the systems an entry stores as
+frames. A trajectory has the `id` of the structure of the same entry, and its
+`reference_frames` names the frame that structure holds. The per-frame
+properties (`cartesian_site_positions`, `lattice_vectors`, `species_at_sites`
+and others) are returned only when named in `response_fields`; on a single
+trajectory, `dimension_slices` cuts them along any of their dimensions, for
+example
+`/v1/trajectories/<id>?response_fields=cartesian_site_positions&dimension_slices=dim_frames[:99:10],dim_sites[30:70:]`.
 
 To customise more, subclass the part that does it and override its methods:
 `NomadFilters.filter_field` (OPTIMADE field -> NOMAD quantity in filters) or

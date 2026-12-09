@@ -1,5 +1,5 @@
 """Metal-Organic Frameworks: NOMAD entries with a topology labelled `MOF`,
-exposed as OPTIMADE `structures`.
+exposed as OPTIMADE `structures` and `trajectories`.
 
 To customise more than the settings, subclass the part that does it here,
 e.g. `NomadFilters` (``filter_field``: filter mapping) or `NomadAdapter`
@@ -9,7 +9,14 @@ with the subclass.
 
 from optimade.models import Provider
 
-from gateway.nomad import NomadAdapter, NomadApp, NomadFilters
+from app.apps.calculations import TRAJECTORY_ALIASES, TRAJECTORY_FILTER
+from gateway.nomad import (
+    NomadAdapter,
+    NomadApp,
+    NomadFilters,
+    NomadTrajectoryAdapter,
+    NomadTrajectoryFilters,
+)
 
 #: Starts from the calculations mapping; override entries here where the
 #: MOF data keeps a quantity somewhere else in NOMAD.
@@ -27,6 +34,9 @@ ALIASES = {
     "nsites": "optimade.nsites",
 }
 
+#: Entries with a topology labelled as a metal-organic framework.
+FILTER_LOCKED = {"results.material.topology.label": "MOF"}
+
 app = NomadApp(
     name="mofs",
     provider=Provider(
@@ -42,9 +52,17 @@ app = NomadApp(
         filters=NomadFilters(
             aliases=ALIASES,
             provider_fields=["upload_id", "upload_create_time"],
-            # Entries with a topology labelled as a metal-organic framework.
-            filter_locked={"results.material.topology.label": "MOF"},
+            filter_locked=FILTER_LOCKED,
+        ),
+    ),
+    trajectories=NomadTrajectoryAdapter(
+        page_limit=10,
+        page_limit_max=100,
+        filters=NomadTrajectoryFilters(
+            aliases=TRAJECTORY_ALIASES,
+            filter_locked={"and": [FILTER_LOCKED, TRAJECTORY_FILTER]},
         ),
     ),
 )
-"""Metal-Organic Frameworks in NOMAD, served as OPTIMADE structures."""
+"""Metal-Organic Frameworks in NOMAD, served as OPTIMADE structures and
+trajectories."""

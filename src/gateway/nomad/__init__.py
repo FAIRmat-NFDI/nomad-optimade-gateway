@@ -29,6 +29,7 @@ exceptions and query-parameter models), not its mappers or entry collections.
 from gateway.nomad.adapter import NomadAdapter
 from gateway.nomad.app import NomadApp
 from gateway.nomad.filters import FilterField, NomadFilters, NomadFilterTransformer
+from gateway.nomad.trajectories import NomadTrajectoryAdapter, NomadTrajectoryFilters
 
 __all__ = (
     "FilterField",
@@ -36,4 +37,6 @@ __all__ = (
     "NomadFilterTransformer",
     "NomadFilters",
     "NomadAdapter",
+    "NomadTrajectoryAdapter",
+    "NomadTrajectoryFilters",
 )
