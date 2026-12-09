@@ -2,10 +2,12 @@
 
 `NomadApp` is the `gateway.main.App` of a NOMAD database: it builds its
 FastAPI app, with the landing page, ``/versions`` and the ``links``,
-``references``, ``structures`` and ``info`` endpoints. Every router is created
+``references``, ``structures`` and ``info`` endpoints, and ``trajectories`` when
+it has a trajectories adapter. Every router is created
 by a factory with the values it reports, and the error responses come from
 `gateway.base.OptimadeApp`: nothing is read from ``request.app.state``. Only
-``structures`` is backed by NOMAD (by the app's `gateway.nomad.NomadAdapter`);
+``structures`` and ``trajectories`` are backed by NOMAD (by the app's
+`gateway.nomad.NomadAdapter`s);
 ``links`` (fixed at start-up; a ``filter`` gets 501) and ``references``
 (always empty) are static.
 """
@@ -26,7 +28,7 @@ from pydantic import AnyHttpUrl
 from gateway import VERSIONED
 from gateway.base import OptimadeApp
 from gateway.nomad.adapter import NomadAdapter
-from gateway.routers import info, landing, links, references, structures
+from gateway.routers import info, landing, links, references, structures, trajectories
 
 if TYPE_CHECKING:
     from gateway.main import OptimadeGateway
@@ -58,6 +60,11 @@ class NomadApp(OptimadeApp):
     """Serves the structures from NOMAD (with its field mapping and filter
     translation, ``adapter.filters``)."""
 
+    trajectories: NomadAdapter | None = None
+    """Serves the same entries as trajectories, with the systems each stores
+    as frames (a `gateway.nomad.NomadTrajectoryAdapter`); without one, the
+    database serves no trajectories."""
+
     license: str | None = None
     """URL of the license of the database's data, reported by its ``/info``;
     an ``https://spdx.org/licenses/<id>`` URL also lists ``<id>`` in
@@ -71,6 +78,8 @@ class NomadApp(OptimadeApp):
             )
         # The provider fields are named after the provider's prefix.
         self.adapter.filters.prefix = self.provider.prefix
+        if self.trajectories:
+            self.trajectories.filters.prefix = self.provider.prefix
 
     @property
     def schema_url(self) -> str:
@@ -85,6 +94,8 @@ class NomadApp(OptimadeApp):
         the app has no ``app.state``."""
         base_url = gateway.base_url + gateway.app_path(self)
         self.adapter.connect(gateway.nomad_api_url, gateway.nomad_api_token)
+        if self.trajectories:
+            self.trajectories.connect(gateway.nomad_api_url, gateway.nomad_api_token)
 
         app = FastAPI(
             title=self.provider.name,
@@ -106,13 +117,17 @@ class NomadApp(OptimadeApp):
             "structures": structures.create_router(
                 adapter=self.adapter, base_url=base_url, meta=self.meta
             ),
-            "info": info.create_router(
-                base_url=base_url,
-                entry_types=["references", "structures"],
-                license=self.license,
-                meta=self.meta,
-            ),
         }
+        if self.trajectories:
+            endpoints["trajectories"] = trajectories.create_router(
+                adapter=self.trajectories, base_url=base_url, meta=self.meta
+            )
+        endpoints["info"] = info.create_router(
+            base_url=base_url,
+            entry_types=[name for name in endpoints if name != "links"],
+            license=self.license,
+            meta=self.meta,
+        )
 
         app.include_router(versions.router)
         # Each endpoint at the unversioned and the mandatory ``/vMAJOR`` base URL.

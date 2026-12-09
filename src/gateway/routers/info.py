@@ -28,8 +28,12 @@ from optimade.server.schemas import (
 )
 
 from gateway import VERSIONED
+from gateway.models import TrajectoryResource
 
 __all__ = ("create_router",)
+
+_INFO_SCHEMAS = {**ENTRY_INFO_SCHEMAS, "trajectories": TrajectoryResource}
+"""optimade's entry info schemas, and the gateway's own for trajectories."""
 
 
 def create_router(
@@ -43,7 +47,7 @@ def create_router(
     `entry_types` (each must have an info schema), under the data `license`
     (a URL; an ``https://spdx.org/licenses/<id>`` one also lists ``<id>`` in
     ``available_licenses``)."""
-    unknown = set(entry_types) - set(ENTRY_INFO_SCHEMAS)
+    unknown = set(entry_types) - set(_INFO_SCHEMAS)
     if unknown:
         raise ValueError(f"No info schema for entry types {sorted(unknown)}.")
 
@@ -98,7 +102,7 @@ def create_router(
                     f"endpoints are: {', '.join(entry_types)}"
                 ),
             )
-        entry_schema = ENTRY_INFO_SCHEMAS[entry]
+        entry_schema = _INFO_SCHEMAS[entry]
         # Without a config: the gateway has no dict-described provider fields,
         # the only thing optimade would read from it here.
         properties = retrieve_queryable_properties(
